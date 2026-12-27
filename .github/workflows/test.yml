@@ -72,16 +72,26 @@ jobs:
         run: bash scripts/ci/build_stunnel.sh
 
       - name: Configure stunnel PSK
+        env:
+          STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
         run: |
-          printf "%s" "${{ secrets.STUNNEL_PSK }}" > /tmp/stunnel-ci.psk
+          # Debug: check secret length and format characteristics
+          echo "Secret length: ${#STUNNEL_PSK}"
+          echo "Contains colon: $(echo "$STUNNEL_PSK" | grep -c ':')"
+          
+          printf "%s" "$STUNNEL_PSK" > /tmp/stunnel-ci.psk
           chmod 600 /tmp/stunnel-ci.psk
-          echo "PSK file written, checking format:"
+          
+          echo "PSK file written:"
+          echo "File size: $(wc -c < /tmp/stunnel-ci.psk) bytes"
+          
           if grep -qE '^[^:]+:.+$' /tmp/stunnel-ci.psk; then
             echo "✓ PSK format valid (identity:key)"
-            cut -d: -f1 /tmp/stunnel-ci.psk
+            echo "Identity: $(cut -d: -f1 /tmp/stunnel-ci.psk)"
           else
             echo "✗ PSK format invalid"
-            cat /tmp/stunnel-ci.psk | head -c 50
+            echo "Identity part: $(cut -d: -f1 /tmp/stunnel-ci.psk | sed 's/./X/g')"
+            echo "Key length: $(cut -d: -f2 /tmp/stunnel-ci.psk | wc -c)"
             exit 1
           fi
 
