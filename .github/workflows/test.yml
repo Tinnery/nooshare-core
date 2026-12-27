@@ -139,7 +139,13 @@ jobs:
 
       - name: Test Pro PG connection
         run: |
-          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "SELECT version();"
+          echo "=== Attempting connection ==="
+          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "SELECT version();" || echo "Connection failed with exit code: $?"
+          echo ""
+          echo "=== stunnel log after connection attempt ==="
+          cat /tmp/stunnel-ci.log || true
+          echo ""
+          echo "=== Running additional queries ==="
           PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dn"
           PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dt market.*"
 
