@@ -95,6 +95,12 @@ jobs:
             exit 1
           fi
 
+      - name: Add hosts entry for SNI routing
+        run: |
+          echo "${{ secrets.STUNNEL_HOST }} pg.noos.com" | sudo tee -a /etc/hosts
+          echo "Hosts entry added:"
+          grep pg.noos.com /etc/hosts
+
       - name: Start stunnel
         run: |
           echo "=== stunnel config ==="
