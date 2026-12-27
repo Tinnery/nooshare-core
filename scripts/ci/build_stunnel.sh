@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # CI 环境下的 stunnel 构建脚本
-# 参考: nooshare-annual-semi-extraction/scripts/ci/build_stunnel.sh
-
 set -euo pipefail
 
-STUNNEL_VERSION="${STUNNEL_VERSION:-5.74}"
-STUNNEL_URL="https://www.stunnel.org/archive/2.x/stunnel-${STUNNEL_VERSION}.tar.gz"
+STUNNEL_VERSION="${STUNNEL_VERSION:-5.72}"
+STUNNEL_URL="https://www.stunnel.org/downloads/archive/5.x/stunnel-${STUNNEL_VERSION}.tar.gz"
 BUILD_DIR="${BUILD_DIR:-/tmp/stunnel-build}"
 
 echo "::group::Installing stunnel build dependencies"

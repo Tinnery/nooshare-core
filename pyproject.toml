@@ -5,8 +5,10 @@ description = "NooShare 数据仓库 — schema、参考数据"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.0",
+    "pydantic-settings>=2.0",
     "psycopg[binary]>=3.0",
     "boto3>=1.34",
+    "sqlalchemy>=2.0",
 ]
 
 [project.optional-dependencies]
