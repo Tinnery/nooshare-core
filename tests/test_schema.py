@@ -5,7 +5,7 @@ import psycopg
 
 
 @pytest.fixture
-def pg_conn():
+def pg_conn(setup_schemas):
     """PostgreSQL connection fixture."""
     host = os.getenv('PG_HOST', '127.0.0.1')
     port = os.getenv('PG_PORT', '5432')
