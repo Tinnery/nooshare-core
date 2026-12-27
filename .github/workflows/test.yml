@@ -1,0 +1,140 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-local:
+    name: Test (Local PG)
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nooshare
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: nooshare
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Run tests
+        run: uv run pytest tests/ -v
+        env:
+          PG_HOST: localhost
+          PG_PORT: 5432
+          PG_USER: nooshare
+          PG_PASSWORD: test
+          PG_DATABASE: nooshare
+
+  test-pro-tunnel:
+    name: Test (Pro PG via stunnel)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Build stunnel
+        run: bash scripts/ci/build_stunnel.sh
+
+      - name: Configure stunnel PSK
+        run: |
+          echo "${{ secrets.STUNNEL_PSK_IDENTITY }}:${{ secrets.STUNNEL_PSK_KEY }}" > /tmp/stunnel-ci.psk
+          chmod 600 /tmp/stunnel-ci.psk
+
+      - name: Start stunnel
+        run: |
+          stunnel scripts/ci/stunnel-ci.conf
+          sleep 3
+          if [ -f /tmp/stunnel-ci.pid ]; then
+            echo "stunnel started, PID: $(cat /tmp/stunnel-ci.pid)"
+          else
+            echo "stunnel failed to start"
+            cat /tmp/stunnel-ci.log || true
+            exit 1
+          fi
+
+      - name: Install psql client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Test Pro PG connection
+        run: |
+          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "SELECT version();"
+          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dn"
+          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dt market.*"
+
+      - name: Run schema verification
+        run: |
+          uv run python -c "
+          import psycopg2
+          conn = psycopg2.connect(
+              host='127.0.0.1',
+              port=15432,
+              user='nooshare',
+              password='${{ secrets.PRO_PG_PASSWORD }}',
+              database='nooshare'
+          )
+          cur = conn.cursor()
+          cur.execute(\"\"\"
+              SELECT schema_name 
+              FROM information_schema.schemata 
+              WHERE schema_name IN ('market', 'ju', 'tong', 'backtest', 'strategy_lab')
+              ORDER BY schema_name
+          \"\"\")
+          schemas = [row[0] for row in cur.fetchall()]
+          print(f'Found schemas: {schemas}')
+          cur.execute(\"\"\"
+              SELECT table_schema, COUNT(*) as table_count
+              FROM information_schema.tables
+              WHERE table_schema IN ('market', 'ju', 'tong', 'backtest', 'strategy_lab')
+                AND table_type = 'BASE TABLE'
+              GROUP BY table_schema
+              ORDER BY table_schema
+          \"\"\")
+          for schema, count in cur.fetchall():
+              print(f'{schema}: {count} tables')
+          conn.close()
+          "
+
+      - name: Stop stunnel
+        if: always()
+        run: |
+          if [ -f /tmp/stunnel-ci.pid ]; then
+            kill $(cat /tmp/stunnel-ci.pid) || true
+          fi
