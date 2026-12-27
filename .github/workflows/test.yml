@@ -101,6 +101,9 @@ jobs:
           sleep 3
           if [ -f /tmp/stunnel-ci.pid ]; then
             echo "stunnel started, PID: $(cat /tmp/stunnel-ci.pid)"
+            echo "=== stunnel log ==="
+            cat /tmp/stunnel-ci.log || true
+            echo "==================="
           else
             echo "stunnel failed to start"
             cat /tmp/stunnel-ci.log || true
