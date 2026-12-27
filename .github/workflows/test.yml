@@ -75,6 +75,8 @@ jobs:
         run: |
           echo "${{ secrets.STUNNEL_PSK }}" > /tmp/stunnel-ci.psk
           chmod 600 /tmp/stunnel-ci.psk
+          echo "PSK file written, checking content (identity only):"
+          cut -d: -f1 /tmp/stunnel-ci.psk
 
       - name: Start stunnel
         run: |
