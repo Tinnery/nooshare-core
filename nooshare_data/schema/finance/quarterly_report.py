@@ -7,7 +7,7 @@ PK (code, report_date)。ingestion 以 upsert_rows 语义按报告期写入：�
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Numeric, String
+from sqlalchemy import func, Date, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nooshare_data.schema.base import Base
@@ -30,5 +30,5 @@ class FinanceQuarterlyReport(Base):
     revenue_yoy: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), comment="营收同比(%)")
     net_profit: Mapped[Decimal | None] = mapped_column(Numeric, comment="净利润(年初至今累计)")
     net_profit_yoy: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), comment="净利同比(%)")
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())

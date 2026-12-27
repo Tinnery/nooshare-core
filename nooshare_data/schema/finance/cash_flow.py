@@ -5,7 +5,7 @@ PK (code, report_date)。ingestion snapshot_replace 写入。
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Numeric, String
+from sqlalchemy import func, Date, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nooshare_data.schema.base import Base
@@ -28,5 +28,5 @@ class FinanceCashFlow(Base):
     financing_cash_flow: Mapped[Decimal | None] = mapped_column(Numeric, comment="筹资活动现金流")
     net_cash_flow: Mapped[Decimal | None] = mapped_column(Numeric, comment="现金净增加额")
     cash_equivalents_end: Mapped[Decimal | None] = mapped_column(Numeric, comment="期末现金等价物")
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())

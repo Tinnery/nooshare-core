@@ -5,7 +5,7 @@ PK (code, report_date)。eps 保留物理表精度 NUMERIC(10,4)，其余金额�
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Numeric, String
+from sqlalchemy import func, Date, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nooshare_data.schema.base import Base
@@ -35,5 +35,5 @@ class FinanceIncomeStatement(Base):
     net_profit: Mapped[Decimal | None] = mapped_column(Numeric, comment="净利润")
     net_profit_parent: Mapped[Decimal | None] = mapped_column(Numeric, comment="归母净利润")
     eps: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), comment="每股收益")
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())

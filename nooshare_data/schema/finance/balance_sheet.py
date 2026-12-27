@@ -6,7 +6,7 @@ PK (code, report_date)。三表由 ingestion 以 snapshot_replace 语义写入�
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Numeric, String
+from sqlalchemy import func, Date, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nooshare_data.schema.base import Base
@@ -33,5 +33,5 @@ class FinanceBalanceSheet(Base):
     long_term_liabilities: Mapped[Decimal | None] = mapped_column(Numeric, comment="长期负债")
     shareholders_equity: Mapped[Decimal | None] = mapped_column(Numeric, comment="股东权益")
     minority_interest: Mapped[Decimal | None] = mapped_column(Numeric, comment="少数股东权益")
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default="CURRENT_TIMESTAMP")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
