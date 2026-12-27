@@ -73,10 +73,17 @@ jobs:
 
       - name: Configure stunnel PSK
         run: |
-          echo "${{ secrets.STUNNEL_PSK }}" > /tmp/stunnel-ci.psk
+          printf "%s" "${{ secrets.STUNNEL_PSK }}" > /tmp/stunnel-ci.psk
           chmod 600 /tmp/stunnel-ci.psk
-          echo "PSK file written, checking content (identity only):"
-          cut -d: -f1 /tmp/stunnel-ci.psk
+          echo "PSK file written, checking format:"
+          if grep -qE '^[^:]+:.+$' /tmp/stunnel-ci.psk; then
+            echo "✓ PSK format valid (identity:key)"
+            cut -d: -f1 /tmp/stunnel-ci.psk
+          else
+            echo "✗ PSK format invalid"
+            cat /tmp/stunnel-ci.psk | head -c 50
+            exit 1
+          fi
 
       - name: Start stunnel
         run: |
