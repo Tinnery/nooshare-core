@@ -5,7 +5,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from nooshare_data.executor.request_crypto import (
+from nooshare_core.executor.request_crypto import (
     ISSUE_SCHEMA,
     RequestCryptoError,
     build_issue_body,
@@ -34,7 +34,7 @@ def make_keypair():
 def test_request_round_trip():
     private_pem, public_pem = make_keypair()
     request = {
-        "schema_version": "nooshare-data.pg-execute.request.v1",
+        "schema_version": "nooshare-core.pg-execute.request.v1",
         "request_id": "6a5a9fca-5ea5-4e75-8dd5-f1b6b478be9a",
         "mode": "read",
         "sql": "SELECT current_database()",
@@ -47,7 +47,7 @@ def test_request_round_trip():
 def test_result_round_trip():
     private_pem, public_pem = make_keypair()
     payload = {
-        "schema_version": "nooshare-data.pg-execute.result.v1",
+        "schema_version": "nooshare-core.pg-execute.result.v1",
         "status": "success",
         "rows": [{"symbol": "600000", "value": 1.25}],
     }
@@ -59,7 +59,7 @@ def test_result_round_trip():
 def test_issue_body_requires_exact_envelope_fields():
     private_pem, public_pem = make_keypair()
     request = {
-        "schema_version": "nooshare-data.pg-execute.request.v1",
+        "schema_version": "nooshare-core.pg-execute.request.v1",
         "request_id": "6a5a9fca-5ea5-4e75-8dd5-f1b6b478be9a",
         "mode": "read",
         "sql": "SELECT 1",
@@ -84,7 +84,7 @@ def test_issue_body_requires_exact_envelope_fields():
 def test_tampered_request_is_rejected():
     private_pem, public_pem = make_keypair()
     request = {
-        "schema_version": "nooshare-data.pg-execute.request.v1",
+        "schema_version": "nooshare-core.pg-execute.request.v1",
         "request_id": "6a5a9fca-5ea5-4e75-8dd5-f1b6b478be9a",
         "mode": "read",
         "sql": "SELECT 1",

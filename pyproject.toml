@@ -1,7 +1,7 @@
 [project]
-name = "nooshare-data"
+name = "nooshare-core"
 version = "0.1.0"
-description = "NooShare 数据仓库 — schema、迁移、参考数据、隧道与对象存储访问"
+description = "NooShare 核心基础设施 — schema、迁移、参考数据、隧道与对象存储访问"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13",
@@ -22,14 +22,14 @@ dev = [
 ]
 
 [project.scripts]
-nooshare = "nooshare_data.cli:main"
+nooshare = "nooshare_core.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["nooshare_data"]
+packages = ["nooshare_core"]
 
 [tool.ruff]
 line-length = 100

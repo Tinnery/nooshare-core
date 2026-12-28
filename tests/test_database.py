@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import event, text
 
-from nooshare_data.config import PostgresConfig
-from nooshare_data.database import (
+from nooshare_core.config import PostgresConfig
+from nooshare_core.database import (
     Database,
     DatabaseConnectionError,
     DatabaseError,

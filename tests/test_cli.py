@@ -13,7 +13,7 @@ import pytest
 from botocore.config import Config as BotocoreConfig
 from moto import mock_aws
 
-from nooshare_data.cli import main
+from nooshare_core.cli import main
 
 pytestmark = pytest.mark.integration_mock
 
@@ -89,7 +89,7 @@ def test_help_version_and_usage_error(capsys):
     assert err == ""
     code, out, _ = _run(capsys, ["--version"])
     assert code == 0
-    assert "nooshare-data" in out
+    assert "nooshare-core" in out
     code, _, err = _run(capsys, ["not-a-command"])
     assert code == 2
     assert "invalid choice" in err

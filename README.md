@@ -1,32 +1,32 @@
-# nooshare-data
+# nooshare-core
 
-NooShare 数据仓库基础设施包：统一配置、通用 PostgreSQL 访问层、Alembic
+NooShare 核心基础设施包：统一配置、通用 PostgreSQL 访问层、Alembic
 migrations、参考数据管理与完整性校验、CLI、stunnel 隧道管理以及 RustFS
 对象存储访问。同时保留仓库已有的 Pro PostgreSQL 加密执行器。
 
 ## 职责与已实现能力
 
-- **统一配置**：`nooshare_data/config.py` 从环境变量 / `.env` 读取
+- **统一配置**：`nooshare_core/config.py` 从环境变量 / `.env` 读取
   PostgreSQL、stunnel 和 RustFS 配置，凭据字段不会出现在 `repr` 或 CLI 输出中。
-- **数据库访问 API**：`nooshare_data.database` 提供 Engine 生命周期、连接 /
+- **数据库访问 API**：`nooshare_core.database` 提供 Engine 生命周期、连接 /
   Session / 事务上下文、参数化只读查询与写操作、结果封装、健康检查、元数据
   检查以及统一异常类型。
 - **Alembic migrations**：`alembic.ini` 与
-  `nooshare_data/migrations/` 组成可运行的迁移链。本仓迁移 ledger 只管理
+  `nooshare_core/migrations/` 组成可运行的迁移链。本仓迁移 ledger 只管理
   **`finance` schema**（`balance_sheet`、`income_statement`、`cash_flow`、
   `quarterly_report`），其余 ORM 模型（market / ju / tong / backtest /
   strategy_lab）是 nooshare-warehouse DDL 权威的只读契约镜像，不在此重复建表。
-- **参考数据**：`nooshare_data/reference/` 提供 manifest 登记、来源 / 版本 /
+- **参考数据**：`nooshare_core/reference/` 提供 manifest 登记、来源 / 版本 /
   发布日期 / 许可校验、SHA-256 与字节数完整性校验、raw / normalized / generated
   类型区分、加载 API 和校验 API。已落地真实资产（World Bank Country API
   快照，CC BY 4.0，详见下文）。
 - **CLI**：安装后可运行 `nooshare`，覆盖配置检查、数据库检查 / 巡检、参考数据
   列表 / 校验、隧道启动 / 停止 / 状态、RustFS 检查 / bucket 列表、Alembic
   migration 命令。
-- **隧道管理**：`nooshare_data.tunnel` 抽象了 stunnel 进程配置生成、启动、
+- **隧道管理**：`nooshare_core.tunnel` 抽象了 stunnel 进程配置生成、启动、
   重复启动保护、端口就绪检查、异常退出检测、停止清理和状态查询；CI workflow
   通过 `scripts/ci/pro_tunnel.py` 复用该模块。
-- **RustFS 集成**：`nooshare_data.storage.RustFSClient` 使用兼容 S3 的 boto3
+- **RustFS 集成**：`nooshare_core.storage.RustFSClient` 使用兼容 S3 的 boto3
   客户端，支持 Client 注入和生命周期管理、bucket 健康检查 / 列表、对象上传 /
   下载（字节和文件）、元数据查询、存在性检查、对象列表以及 SHA-256 完整性校验。
 - **Pro PostgreSQL 执行器**：保留原有 owner 触发的加密请求执行能力（见文末）。
@@ -34,10 +34,10 @@ migrations、参考数据管理与完整性校验、CLI、stunnel 隧道管理�
 ## 项目结构
 
 ```text
-nooshare-data/
+nooshare-core/
 ├── alembic.ini                    # Alembic 根配置（不存放数据库 URL/密码）
 ├── pyproject.toml                 # 依赖、console script: nooshare、测试 markers
-├── nooshare_data/
+├── nooshare_core/
 │   ├── config.py                  # 统一配置
 │   ├── cli.py                     # CLI 命令入口
 │   ├── migration.py               # Alembic 编程接口与 MigrationManager
@@ -58,7 +58,7 @@ nooshare-data/
 │   └── schema/                    # SQLAlchemy ORM 模型（本仓迁移仅含 finance）
 ├── scripts/ci/
 │   ├── build_stunnel.sh
-│   └── pro_tunnel.py              # CI 适配器，复用 nooshare_data.tunnel
+│   └── pro_tunnel.py              # CI 适配器，复用 nooshare_core.tunnel
 └── tests/                         # unit / mock integration / local integration
 ```
 
@@ -75,7 +75,7 @@ uv run nooshare --help
 
 ```bash
 uv build
-pip install dist/nooshare_data-0.1.0-py3-none-any.whl
+pip install dist/nooshare_core-0.1.0-py3-none-any.whl
 nooshare --help
 ```
 
@@ -111,14 +111,14 @@ nooshare config check --json
 
 ## 数据库 API 使用示例
 
-`nooshare_data.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
+`nooshare_core.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
 不需要各自重复创建 Engine 或 Session。
 
 ```python
 from sqlalchemy import text
 
-from nooshare_data.config import load_settings
-from nooshare_data.database import Database, execute_read, execute_write
+from nooshare_core.config import load_settings
+from nooshare_core.database import Database, execute_read, execute_write
 
 with Database(load_settings().postgres) as db:
     # 只读查询：在 PostgreSQL READ ONLY 事务中执行，SQL 必须是单条 SELECT，
@@ -175,8 +175,8 @@ python examples/database_usage.py
 
 Migration 范围与权威说明：
 
-- `nooshare_data/migrations/env.py` 只允许 `finance` schema 反射 / autogenerate，
-  版本表为独立的 `public.nooshare_data_alembic_version`，不与
+- `nooshare_core/migrations/env.py` 只允许 `finance` schema 反射 / autogenerate，
+  版本表为独立的 `public.nooshare_core_alembic_version`，不与
   `public.alembic_version` 或 warehouse ledger 冲突。
 - 初始 revision `0001_finance_schema` 创建或幂等 adopt 现有 `finance` 四张表：
   `balance_sheet`、`income_statement`、`cash_flow`、`quarterly_report`，
@@ -200,7 +200,7 @@ nooshare migration upgrade
 nooshare migration downgrade base
 ```
 
-修改 `nooshare_data/schema/finance` 的 ORM 后生成新迁移：
+修改 `nooshare_core/schema/finance` 的 ORM 后生成新迁移：
 
 ```bash
 alembic -c alembic.ini revision --autogenerate -m "describe finance change"
@@ -225,7 +225,7 @@ manifest 还记录了检索时间、字节数和 SHA-256。动态业务数据不
 数据提交到 Git。
 
 ```python
-from nooshare_data.reference import ReferenceRegistry
+from nooshare_core.reference import ReferenceRegistry
 
 registry = ReferenceRegistry()
 for entry in registry.list_datasets():
@@ -241,7 +241,7 @@ raw = registry.load_dataset("worldbank_countries_raw")                # JSON -> 
 登记新数据集可使用 `registry.register_dataset(entry, replace=False)`；
 `normalized` / `generated` 类型必须提供 `generated_from`，路径必须位于
 `datasets/` 下且不得逃逸 reference 根目录。manifest 的 JSON Schema 位于
-`nooshare_data/reference/schemas/manifest.schema.json`。
+`nooshare_core/reference/schemas/manifest.schema.json`。
 
 ## CLI 使用示例
 
@@ -278,8 +278,8 @@ PSK、Access Key、Secret Key 或远程连接地址 / 端口 / endpoint / SNI。
 ## Tunnel 使用示例
 
 ```python
-from nooshare_data.config import load_settings
-from nooshare_data.tunnel import TunnelConfig, TunnelManager
+from nooshare_core.config import load_settings
+from nooshare_core.tunnel import TunnelConfig, TunnelManager
 
 config = TunnelConfig.from_settings(load_settings().stunnel)
 manager = TunnelManager(config)
@@ -307,8 +307,8 @@ manager.stop()                    # 终止进程并清理 PSK / 配置文件
 ## RustFS 使用示例
 
 ```python
-from nooshare_data.config import load_settings
-from nooshare_data.storage import RustFSClient
+from nooshare_core.config import load_settings
+from nooshare_core.storage import RustFSClient
 
 with RustFSClient(load_settings().rustfs) as client:
     health = client.check_bucket_health()
@@ -397,6 +397,6 @@ included in the request. Encrypted result Artifacts are retained for one day.
 
 The repository Actions secret `PRO_PG_REQUEST_PRIVATE_KEY` must contain the
 PEM private key corresponding to
-`nooshare_data/executor/pro_pg_request_public.pem`. Never commit the private
+`nooshare_core/executor/pro_pg_request_public.pem`. Never commit the private
 key. Read requests are read-only. Write requests roll back by default; a
 commit requires both `commit: true` and `commit_confirmation: "COMMIT"`.

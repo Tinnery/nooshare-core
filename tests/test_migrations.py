@@ -11,7 +11,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from nooshare_data.migration import DEFAULT_SCRIPT_LOCATION, MigrationManager
+from nooshare_core.migration import DEFAULT_SCRIPT_LOCATION, MigrationManager
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

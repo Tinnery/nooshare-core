@@ -1,6 +1,6 @@
 """配置加载测试。"""
 
-from nooshare_data.config import StunnelConfig, PostgresConfig
+from nooshare_core.config import StunnelConfig, PostgresConfig
 
 
 def test_stunnel_psk_line():

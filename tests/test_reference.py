@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from nooshare_data.reference import (
+from nooshare_core.reference import (
     DEFAULT_REFERENCE_ROOT,
     DatasetEntry,
     DatasetKind,

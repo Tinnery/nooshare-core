@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI adapter for the reusable nooshare_data.tunnel module.
+"""CI adapter for the reusable nooshare_core.tunnel module.
 
 Uses only the Python standard library plus the local package so it can run in
 lightweight CI jobs before runtime dependencies are installed.
@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from nooshare_data.tunnel import TunnelConfig, TunnelManager  # noqa: E402
+from nooshare_core.tunnel import TunnelConfig, TunnelManager  # noqa: E402
 
 
 def _config_from_env() -> TunnelConfig:

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from nooshare_data.tunnel import (
+from nooshare_core.tunnel import (
     TunnelAlreadyRunningError,
     TunnelConfig,
     TunnelConfigurationError,

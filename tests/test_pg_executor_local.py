@@ -4,8 +4,8 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from nooshare_data.executor.request_execution import execute_request, validate_request
-from nooshare_data.executor.sql_policy import validate_sql
+from nooshare_core.executor.request_execution import execute_request, validate_request
+from nooshare_core.executor.sql_policy import validate_sql
 
 pytestmark = pytest.mark.integration_local
 
@@ -29,7 +29,7 @@ def connection_config():
 def execute(mode, sql_text, *, commit=False):
     request = validate_request(
         {
-            "schema_version": "nooshare-data.pg-execute.request.v1",
+            "schema_version": "nooshare-core.pg-execute.request.v1",
             "request_id": str(uuid4()),
             "mode": mode,
             "sql": sql_text,

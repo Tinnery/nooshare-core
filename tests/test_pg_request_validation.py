@@ -1,10 +1,10 @@
 import pytest
 
-from nooshare_data.executor.request_execution import ExecutionError, validate_request
+from nooshare_core.executor.request_execution import ExecutionError, validate_request
 
 
 BASE = {
-    "schema_version": "nooshare-data.pg-execute.request.v1",
+    "schema_version": "nooshare-core.pg-execute.request.v1",
     "request_id": "6a5a9fca-5ea5-4e75-8dd5-f1b6b478be9a",
     "mode": "write",
     "sql": "UPDATE market.daily_bar SET close = close WHERE id = 1",

@@ -10,8 +10,8 @@ from botocore.config import Config as BotocoreConfig
 from botocore.exceptions import EndpointConnectionError
 from moto import mock_aws
 
-from nooshare_data.config import RustFSConfig
-from nooshare_data.storage import (
+from nooshare_core.config import RustFSConfig
+from nooshare_core.storage import (
     RustFSClient,
     StorageBucketNotFoundError,
     StorageConfigurationError,

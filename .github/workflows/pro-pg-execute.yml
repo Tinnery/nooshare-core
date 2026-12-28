@@ -63,7 +63,7 @@ jobs:
           PGUSER: nooshare
           PGDATABASE: nooshare
           RUNNER_TEMP: ${{ runner.temp }}
-        run: python -m nooshare_data.executor.issue_runner
+        run: python -m nooshare_core.executor.issue_runner
 
       - name: Upload encrypted result and sanitized manifest
         if: always()

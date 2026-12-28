@@ -6,8 +6,8 @@ so it does not modify persistent business objects.
 
 from __future__ import annotations
 
-from nooshare_data.config import load_settings
-from nooshare_data.database import Database, execute_read, execute_write
+from nooshare_core.config import load_settings
+from nooshare_core.database import Database, execute_read, execute_write
 
 
 def main() -> int:

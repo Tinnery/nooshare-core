@@ -6,16 +6,16 @@ import psycopg
 from psycopg import sql
 import pytest
 
-from nooshare_data.config import PostgresConfig, StunnelConfig
-from nooshare_data.schema.base import Base
+from nooshare_core.config import PostgresConfig, StunnelConfig
+from nooshare_core.schema.base import Base
 
 # Import all schema modules to register them with Base.metadata
-import nooshare_data.schema.backtest  # noqa: F401
-import nooshare_data.schema.finance  # noqa: F401
-import nooshare_data.schema.ju  # noqa: F401
-import nooshare_data.schema.market  # noqa: F401
-import nooshare_data.schema.strategy_lab  # noqa: F401
-import nooshare_data.schema.tong  # noqa: F401
+import nooshare_core.schema.backtest  # noqa: F401
+import nooshare_core.schema.finance  # noqa: F401
+import nooshare_core.schema.ju  # noqa: F401
+import nooshare_core.schema.market  # noqa: F401
+import nooshare_core.schema.strategy_lab  # noqa: F401
+import nooshare_core.schema.tong  # noqa: F401
 
 
 def local_db_tests_enabled() -> bool:

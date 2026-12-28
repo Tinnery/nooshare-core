@@ -65,7 +65,7 @@ jobs:
           PGDATABASE: nooshare
           EXPECTED_PG_USER: nooshare
           EXPECTED_PG_DATABASE: nooshare
-        run: python -m nooshare_data.executor.inspect_pg_permissions
+        run: python -m nooshare_core.executor.inspect_pg_permissions
 
       - name: Classify stunnel diagnostics
         if: failure()
