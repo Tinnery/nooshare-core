@@ -45,6 +45,21 @@ def _write_manifest(output_dir: Path, manifest: dict[str, Any]) -> None:
     )
 
 
+def _postgres_connection_config() -> dict[str, Any]:
+    """Build an explicit password-authenticated connection using the Actions secret."""
+    password = os.environ.get("PRO_PG_PASSWORD", "")
+    if not password:
+        raise ExecutionError("PRO_PG_PASSWORD_MISSING")
+    return {
+        "host": os.environ.get("PGHOST", "127.0.0.1"),
+        "port": int(os.environ.get("PGPORT", "15432")),
+        "user": os.environ.get("PGUSER", "nooshare"),
+        "dbname": os.environ.get("PGDATABASE", "nooshare"),
+        "password": password,
+        "passfile": "/dev/null",
+    }
+
+
 def main() -> int:
     output_dir = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "pro-pg-execute"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -66,13 +81,7 @@ def main() -> int:
         request_id = request["request_id"]
         statement = validate_sql(request["sql"], request["mode"])
 
-        connection_config = {
-            "host": os.environ.get("PGHOST", "127.0.0.1"),
-            "port": int(os.environ.get("PGPORT", "15432")),
-            "user": os.environ.get("PGUSER", "nooshare"),
-            "dbname": os.environ.get("PGDATABASE", "nooshare"),
-            "passfile": "/dev/null",
-        }
+        connection_config = _postgres_connection_config()
         result = execute_request(connection_config, request, statement["statement_type"])
         result_bytes = encrypt_result(result, result_public_key_b64)
         result_path.write_bytes(result_bytes)
