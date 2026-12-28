@@ -27,8 +27,8 @@ from .transaction import readonly_transaction, transaction_scope
 def _requires_persistent_ddl(statement: str) -> bool:
     """Detect persistent DDL and procedural commands across a SQL batch."""
     # Strip ordinary SQL comments before examining statement boundaries.
-    cleaned = re.sub(r"/\\*.*?\\*/", " ", statement, flags=re.DOTALL)
-    cleaned = re.sub(r"--[^\\r\\n]*", " ", cleaned)
+    cleaned = re.sub(r"/\*.*?\*/", " ", statement, flags=re.DOTALL)
+    cleaned = re.sub(r"--[^\r\n]*", " ", cleaned)
 
     ddl_keywords = {
         "create", "alter", "drop", "truncate", "comment", "grant", "revoke",
@@ -38,20 +38,20 @@ def _requires_persistent_ddl(statement: str) -> bool:
         candidate = raw_statement.strip()
         if not candidate:
             continue
-        match = re.match(r"([a-z]+)\\b", candidate, flags=re.IGNORECASE)
+        match = re.match(r"([a-z]+)\b", candidate, flags=re.IGNORECASE)
         if match is None:
             # Unknown statement forms fail closed when persistent DDL is not authorised.
             return True
         keyword = match.group(1).casefold()
         if keyword not in ddl_keywords:
             if keyword == "set" and re.match(
-                r"set\\s+(?:(?:session|local)\\s+)?(?:role|session\\s+authorization)\\b",
+                r"set\s+(?:(?:session|local)\s+)?(?:role|session\s+authorization)\b",
                 candidate,
                 flags=re.IGNORECASE,
             ):
                 return True
             if keyword == "reset" and re.match(
-                r"reset\\s+(?:role|session\\s+authorization)\\b",
+                r"reset\s+(?:role|session\s+authorization)\b",
                 candidate,
                 flags=re.IGNORECASE,
             ):
@@ -59,11 +59,11 @@ def _requires_persistent_ddl(statement: str) -> bool:
             continue
 
         if keyword == "create" and re.match(
-            r"create\\s+(?:temp|temporary)\\b", candidate, flags=re.IGNORECASE
+            r"create\s+(?:temp|temporary)\b", candidate, flags=re.IGNORECASE
         ):
             continue
         if keyword == "drop" and re.match(
-            r"drop\\s+table\\s+(?:if\\s+exists\\s+)?pg_temp\\.",
+            r"drop\s+table\s+(?:if\s+exists\s+)?pg_temp\\.",
             candidate,
             flags=re.IGNORECASE,
         ):
