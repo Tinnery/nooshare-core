@@ -75,6 +75,11 @@ def test_issue_body_requires_exact_envelope_fields():
     assert payload == encrypted
     assert result_key == base64.b64encode(public_pem).decode("ascii")
 
+    built_body = build_issue_body(request, public_pem, public_pem)
+    built_payload, built_result_key = parse_issue_body(built_body)
+    assert decrypt_request(built_payload, private_pem) == request
+    assert built_result_key == result_key
+
 
 def test_tampered_request_is_rejected():
     private_pem, public_pem = make_keypair()
