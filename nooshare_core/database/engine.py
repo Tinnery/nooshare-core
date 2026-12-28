@@ -32,7 +32,7 @@ def _requires_persistent_ddl(statement: str) -> bool:
 
     ddl_keywords = {
         "create", "alter", "drop", "truncate", "comment", "grant", "revoke",
-        "do", "call", "execute", "reindex", "vacuum", "cluster",
+        "do", "call", "execute", "reindex", "vacuum", "cluster", "refresh",
     }
     for raw_statement in cleaned.split(";"):
         candidate = raw_statement.strip()
@@ -63,7 +63,7 @@ def _requires_persistent_ddl(statement: str) -> bool:
         ):
             continue
         if keyword == "drop" and re.match(
-            r"drop\s+table\s+(?:if\s+exists\s+)?pg_temp\\.",
+            r"drop\s+table\s+(?:if\s+exists\s+)?pg_temp\.",
             candidate,
             flags=re.IGNORECASE,
         ):
