@@ -50,7 +50,10 @@ while True:
 def _isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for key in list(os.environ):
-        if key.startswith(("STUNNEL_", "RUSTFS_")):
+        if key.startswith(("STUNNEL_", "RUSTFS_", "PG")) or key in {
+            "NOOSHARE_ENV", "NOOSHARE_TEST_DATABASE",
+            "NOOSHARE_PRIMARY_WRITE_AUTHORIZED", "NOOSHARE_CONFIRM_PRIMARY_WRITE",
+        }:
             monkeypatch.delenv(key, raising=False)
 
 
@@ -61,6 +64,9 @@ def _run(capsys, argv):
 
 
 def _set_pg_env(monkeypatch, config):
+    monkeypatch.setenv("NOOSHARE_ENV", config.environment)
+    if config.environment == "test":
+        monkeypatch.setenv("NOOSHARE_TEST_DATABASE", config.database)
     monkeypatch.setenv("PGHOST", config.host)
     monkeypatch.setenv("PGPORT", str(config.port))
     monkeypatch.setenv("PGUSER", config.user)
@@ -100,7 +106,7 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     monkeypatch.setenv("PGPORT", "5432")
     monkeypatch.setenv("PGUSER", "nooshare")
     monkeypatch.setenv("PGPASSWORD", "pg-secret-value")
-    monkeypatch.setenv("PGDATABASE", "nooshare")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
     monkeypatch.setenv("STUNNEL_HOST", "127.0.0.1")
     monkeypatch.setenv("STUNNEL_PORT", "27002")
     monkeypatch.setenv("STUNNEL_PSK_IDENTITY", "k-ci")
@@ -142,7 +148,7 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
 def test_config_check_warnings_and_invalid_endpoint(monkeypatch, capsys):
     monkeypatch.setenv("PGHOST", "localhost")
     monkeypatch.setenv("PGUSER", "nooshare")
-    monkeypatch.setenv("PGDATABASE", "nooshare")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
     monkeypatch.delenv("PGPASSWORD", raising=False)
     monkeypatch.setenv("STUNNEL_HOST", "127.0.0.1")
     monkeypatch.setenv("STUNNEL_PG_SNI", "pg.noos.com")
