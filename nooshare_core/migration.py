@@ -101,13 +101,10 @@ class MigrationManager:
         }
 
     def _require_migration_write_authorization(self) -> None:
-        if (
-            self.postgres_config.environment == "primary"
-            and not self.postgres_config.primary_write_is_authorized
-        ):
+        if not self.postgres_config.migration_write_is_authorized:
             raise DatabaseConfigurationError(
-                "Primary migrations require separate authorization and "
-                "NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
+                "Migrations require disposable test mode, or separate DDL authorization "
+                "and exact target confirmation for a shared database"
             )
 
     def upgrade(self, revision: str = "head") -> None:
