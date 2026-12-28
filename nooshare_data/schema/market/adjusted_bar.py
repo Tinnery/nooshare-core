@@ -1,4 +1,3 @@
-from decimal import Decimal
 """Materialized HFQ daily bar product.
 
 OHLC_hfq(d) = OHLC_raw(d) * adjustment_factor(d)
@@ -9,6 +8,7 @@ Natural key: (listing_id, trade_date). No version, no state, no write-time.
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, Date, ForeignKeyConstraint, Numeric, Text
 from sqlalchemy.dialects.postgresql import UUID

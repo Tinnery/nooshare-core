@@ -11,7 +11,7 @@ symbol_meta: 证券元信息（分类标识）
   - class: stock/bstock/index/etf/block
 """
 
-from datetime import date, datetime
+from datetime import datetime
 
 from sqlalchemy import Date, DateTime, Integer, LargeBinary, Numeric, SmallInteger, Text, func
 from sqlalchemy.orm import Mapped, mapped_column

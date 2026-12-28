@@ -7,7 +7,6 @@ It only reads PostgreSQL catalogs and emits metadata; it never reads application
 from __future__ import annotations
 
 import json
-import os
 import sys
 from collections import Counter
 from typing import Any

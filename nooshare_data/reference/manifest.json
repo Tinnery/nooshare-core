@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "datasets": [
+    {
+      "id": "worldbank_countries_raw",
+      "title": "World Bank Country API snapshot (raw)",
+      "description": "Raw JSON response from the World Bank Country API containing economies and aggregates with region, income level, lending type, capital city and coordinates.",
+      "kind": "raw",
+      "path": "datasets/raw/worldbank_countries_2026-12-28.json",
+      "format": "json",
+      "version": "2026-12-28",
+      "published_at": "2026-12-27",
+      "retrieved_at": "2026-12-28T12:03:19Z",
+      "source": {
+        "name": "World Bank Country API",
+        "url": "https://api.worldbank.org/v2/country?format=json&per_page=500",
+        "publisher": "World Bank",
+        "notes": "API response metadata included as the first JSON array element; snapshot retrieved from the public endpoint."
+      },
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "sha256": "ba006d57b1fb243ff5a6d13a9fd1283e0a758ab6750cc4159eebbd454a98b462",
+      "bytes": 113954,
+      "rows": 296,
+      "notes": "World Bank datasets are made available under CC BY 4.0; attribution: World Bank."
+    },
+    {
+      "id": "worldbank_countries_normalized",
+      "title": "World Bank Country API snapshot (normalized CSV)",
+      "description": "Normalized one-row-per-economy CSV derived deterministically from worldbank_countries_raw for easy loading and cross-referencing.",
+      "kind": "normalized",
+      "path": "datasets/normalized/worldbank_countries_2026-12-28.csv",
+      "format": "csv",
+      "version": "2026-12-28",
+      "published_at": "2026-12-27",
+      "retrieved_at": "2026-12-28T12:03:19Z",
+      "source": {
+        "name": "World Bank Country API",
+        "url": "https://api.worldbank.org/v2/country?format=json&per_page=500",
+        "publisher": "World Bank",
+        "notes": "Derived from worldbank_countries_raw; original values preserved apart from trimming region labels."
+      },
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "sha256": "48eb4a38d234789aa21e480527d90422c0aa0617454c62edfd20bcb06d26eb5c",
+      "bytes": 29079,
+      "rows": 296,
+      "generated_from": [
+        "worldbank_countries_raw"
+      ],
+      "notes": "Attribution: World Bank (CC BY 4.0)."
+    }
+  ]
+}

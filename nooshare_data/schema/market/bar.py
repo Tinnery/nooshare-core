@@ -1,4 +1,3 @@
-from decimal import Decimal
 """Canonical bar products (daily + intraday).
 
 One row per (listing, trade_date) for daily, per
@@ -33,6 +32,7 @@ is the ingestion's responsibility — there is no per-row unit label.
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,

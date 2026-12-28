@@ -2,9 +2,18 @@ import os
 from uuid import uuid4
 
 import psycopg
+import pytest
 
 from nooshare_data.executor.request_execution import execute_request, validate_request
 from nooshare_data.executor.sql_policy import validate_sql
+
+pytestmark = pytest.mark.integration_local
+
+if os.getenv("NOOSHARE_RUN_LOCAL_DB_TESTS") != "1":
+    pytest.skip(
+        "set NOOSHARE_RUN_LOCAL_DB_TESTS=1 with an isolated PostgreSQL server",
+        allow_module_level=True,
+    )
 
 
 def connection_config():
@@ -18,14 +27,16 @@ def connection_config():
 
 
 def execute(mode, sql_text, *, commit=False):
-    request = validate_request({
-        "schema_version": "nooshare-data.pg-execute.request.v1",
-        "request_id": str(uuid4()),
-        "mode": mode,
-        "sql": sql_text,
-        "commit": commit,
-        "commit_confirmation": "COMMIT" if commit else "",
-    })
+    request = validate_request(
+        {
+            "schema_version": "nooshare-data.pg-execute.request.v1",
+            "request_id": str(uuid4()),
+            "mode": mode,
+            "sql": sql_text,
+            "commit": commit,
+            "commit_confirmation": "COMMIT" if commit else "",
+        }
+    )
     statement = validate_sql(sql_text, mode)
     return execute_request(connection_config(), request, statement["statement_type"])
 
@@ -34,14 +45,13 @@ def test_local_postgres_read_and_dml_transactions():
     table_name = "nooshare_executor_test"
     config = connection_config()
     with psycopg.connect(**config) as conn:
+        identity = conn.execute("SELECT current_database(), current_user").fetchone()
+        assert identity == ("nooshare", "nooshare")
         conn.execute(f"DROP TABLE IF EXISTS public.{table_name}")
         conn.execute(
-            f"CREATE TABLE public.{table_name} "
-            "(id integer PRIMARY KEY, value text NOT NULL)"
+            f"CREATE TABLE public.{table_name} (id integer PRIMARY KEY, value text NOT NULL)"
         )
-        conn.execute(
-            f"INSERT INTO public.{table_name} (id, value) VALUES (1, 'initial')"
-        )
+        conn.execute(f"INSERT INTO public.{table_name} (id, value) VALUES (1, 'initial')")
         conn.commit()
 
     try:
@@ -64,9 +74,10 @@ def test_local_postgres_read_and_dml_transactions():
         assert preview["rows"] == [{"value": "preview"}]
 
         with psycopg.connect(**config) as conn:
-            assert conn.execute(
-                f"SELECT value FROM public.{table_name} WHERE id = 1"
-            ).fetchone()[0] == "initial"
+            assert (
+                conn.execute(f"SELECT value FROM public.{table_name} WHERE id = 1").fetchone()[0]
+                == "initial"
+            )
 
         inserted = execute(
             "write",
