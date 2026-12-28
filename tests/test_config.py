@@ -53,6 +53,9 @@ def test_legacy_database_names_are_not_supported():
     with pytest.raises(ValidationError):
         PostgresConfig(environment="test", database="nooshare_dev")
 
+    with pytest.raises(ValidationError):
+        PostgresConfig(environment="test", database="nooshare_test_")
+
 
 def test_primary_write_requires_independent_authorization_and_confirmation():
     denied = PostgresConfig(environment="primary")
