@@ -64,7 +64,7 @@ def validate_sql(sql_text: str, mode: str) -> dict[str, Any]:
         raise SQLPolicyError("SQL_MUST_CONTAIN_EXACTLY_ONE_STATEMENT")
 
     statement = statements[0]
-    nested_writes = list(statement.find_all(*WRITE_TYPES))
+    nested_writes = [node for node in statement.find_all(*WRITE_TYPES) if node is not statement]
 
     if mode == "read":
         if not isinstance(statement, exp.Select):
