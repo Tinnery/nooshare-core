@@ -31,6 +31,9 @@ dev = [
     "import-linter>=2.0",
     "moto[s3]>=5.0",
 ]
+research = [
+    "scikit-learn>=1.5",
+]
 
 [project.scripts]
 nooshare = "nooshare_core.cli:main"
@@ -50,6 +53,9 @@ packages = ["nooshare_core"]
 
 [tool.importlinter]
 root_package = "nooshare_core"
+# 第三个契约禁止 strategy/backtest 引用外部数据库驱动（psycopg/sqlalchemy 等），
+# import-linter 只有在包含外部包分析时才能执行该契约。
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Dependency direction: strategy -> backtest -> warehouse"
@@ -71,6 +77,9 @@ name = "Strategy and Backtest never import database drivers"
 type = "forbidden"
 source_modules = ["nooshare_core.strategy", "nooshare_core.backtest"]
 forbidden_modules = ["psycopg", "psycopg2", "sqlalchemy", "asyncpg", "sqlite3", "alembic"]
+# 只禁止直接导入：strategy/backtest 经 warehouse 公共接口间接到达驱动是
+# 预期依赖方向（与 tests/test_architecture.py 的 AST 守卫语义一致）。
+allow_indirect_imports = true
 
 [tool.ruff]
 line-length = 100
