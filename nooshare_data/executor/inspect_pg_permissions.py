@@ -230,10 +230,23 @@ def main() -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
-    except psycopg.Error as error:
-        # SQLSTATE is useful for diagnosis; driver messages may contain connection details.
+    except psycopg.OperationalError as error:
+        cause = error.__cause__ or error.__context__
+        cause_type = type(cause).__name__ if cause is not None else "NONE"
+        os_error = getattr(cause, "errno", None)
         code = error.sqlstate or "UNKNOWN"
-        print(f"POSTGRES_INSPECTION_FAILED SQLSTATE={code}", file=sys.stderr)
+        print(
+            f"POSTGRES_CONNECT_FAILED class={type(error).__name__} "
+            f"cause={cause_type} errno={os_error} SQLSTATE={code}",
+            file=sys.stderr,
+        )
+        return 1
+    except psycopg.Error as error:
+        code = error.sqlstate or "UNKNOWN"
+        print(
+            f"POSTGRES_INSPECTION_FAILED class={type(error).__name__} SQLSTATE={code}",
+            file=sys.stderr,
+        )
         return 1
 
 
