@@ -92,3 +92,37 @@ def test_primary_engine_allows_writes_only_after_explicit_authorization():
     with Database(config, engine=engine) as db:
         with db.connection() as connection:
             connection.exec_driver_sql("CREATE TABLE authorized_write (id integer)")
+
+
+def test_dev_database_blocks_persistent_ddl_without_authorization():
+    engine = create_engine("sqlite://")
+    with Database(PostgresConfig(environment="dev"), engine=engine) as db:
+        with db.connection() as connection:
+            connection.exec_driver_sql("CREATE TEMP TABLE allowed_temp (id integer)")
+            with pytest.raises(DatabaseConfigurationError):
+                connection.exec_driver_sql("CREATE TABLE blocked_persistent (id integer)")
+
+
+def test_dev_database_allows_persistent_ddl_after_exact_authorization():
+    engine = create_engine("sqlite://")
+    config = PostgresConfig(
+        environment="dev",
+        dev_ddl_authorized=True,
+        dev_ddl_confirmation="nooshare_dev",
+    )
+    with Database(config, engine=engine) as db:
+        with db.connection() as connection:
+            connection.exec_driver_sql("CREATE TABLE authorized_dev (id integer)")
+
+
+def test_migration_write_authorization_covers_dev_and_disposable_test():
+    assert PostgresConfig(environment="dev").migration_write_is_authorized is False
+    assert PostgresConfig(
+        environment="dev",
+        dev_ddl_authorized=True,
+        dev_ddl_confirmation="nooshare_dev",
+    ).migration_write_is_authorized is True
+    assert PostgresConfig(
+        environment="test",
+        database="nooshare_test_core",
+    ).migration_write_is_authorized is True
