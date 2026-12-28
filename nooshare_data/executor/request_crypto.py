@@ -197,6 +197,26 @@ def encrypt_result(payload: dict[str, Any], result_public_key_b64: str) -> bytes
     return (json.dumps(envelope, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
 
+def build_issue_body(
+    request: dict[str, Any],
+    request_public_key_pem: bytes,
+    result_public_key_pem: bytes,
+) -> str:
+    """Build the public Issue JSON wrapper; SQL remains encrypted in the body."""
+    result_public_key = load_rsa_public_key(result_public_key_pem)
+    if result_public_key.key_size < 2048:
+        raise RequestCryptoError("RESULT_PUBLIC_KEY_MUST_BE_RSA_2048_OR_STRONGER")
+    return json.dumps(
+        {
+            "schema_version": ISSUE_SCHEMA,
+            "encrypted_request_b64": encrypt_request(request, request_public_key_pem),
+            "result_public_key_b64": base64.b64encode(result_public_key_pem).decode("ascii"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def decrypt_result(encrypted_result: bytes, private_key_value: str) -> dict[str, Any]:
     try:
         envelope = json.loads(encrypted_result)
