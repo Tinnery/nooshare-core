@@ -38,9 +38,14 @@ jobs:
       - name: Validate Pro PostgreSQL password secret
         env:
           PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
         run: |
           if [ -z "${PRO_PG_PASSWORD:-}" ]; then
             echo "::error::PRO_PG_PASSWORD_SECRET_MISSING"
+            exit 1
+          fi
+          if [ -z "${PGPASSWORD:-}" ]; then
+            echo "::error::PRO_PG_PASSWORD_MAPPING_MISSING"
             exit 1
           fi
 
@@ -96,7 +101,7 @@ jobs:
 
       - name: Inspect effective Pro PostgreSQL permissions
         env:
-          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
