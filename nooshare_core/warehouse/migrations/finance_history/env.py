@@ -10,9 +10,8 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from nooshare_core.warehouse.database.engine import create_db_engine
 
-from nooshare_core.warehouse.config import get_settings
 from nooshare_core.warehouse.schema import Base
 from nooshare_core.warehouse.schema.base import FINANCE_SCHEMA
 
@@ -21,15 +20,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 postgres_config = config.attributes.get("postgres_config")
-if postgres_config is not None:
-    url = str(postgres_config.sqlalchemy_url())
-elif any(key.startswith("warehouse_pg_") for key in os.environ):
-    url = get_settings().database_url
-else:
+if postgres_config is None:
     from nooshare_core.config import load_settings
 
-    url = str(load_settings().postgres.sqlalchemy_url())
-config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    postgres_config = load_settings().postgres
+config.set_main_option(
+    "sqlalchemy.url", postgres_config.sqlalchemy_url().replace("%", "%%")
+)
 
 target_metadata = Base.metadata
 VERSION_TABLE = "nooshare_core_alembic_version"
@@ -72,9 +69,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = create_engine(
-        config.get_main_option("sqlalchemy.url"), poolclass=pool.NullPool
-    )
+    # create_db_engine validates current_database() on connect and installs
+    # primary write + development DDL gates for Alembic's SQL statements.
+    engine = create_db_engine(postgres_config, pool_pre_ping=False)
     try:
         with engine.connect() as connection:
             _configure(connection=connection)
