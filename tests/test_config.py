@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 
 from nooshare_core.config import StunnelConfig, PostgresConfig
 from nooshare_core.database import Database, DatabaseConfigurationError
+from nooshare_core.database.engine import _requires_persistent_ddl
 
 
 def test_stunnel_psk_line():
@@ -129,3 +130,18 @@ def test_migration_write_authorization_covers_dev_and_disposable_test():
         environment="test",
         database="nooshare_test_core",
     ).migration_write_is_authorized is True
+
+
+
+def test_dev_ddl_guard_covers_comments_and_multi_statement_bypasses():
+    assert _requires_persistent_ddl("/* comment */ DROP TABLE important_table")
+    assert _requires_persistent_ddl("SELECT 1; DROP TABLE important_table")
+    assert _requires_persistent_ddl(
+        "DO $$ BEGIN EXECUTE 'DROP TABLE important_table'; END $$;"
+    )
+    assert _requires_persistent_ddl("DROP TABLE IF EXISTS _temp_unqualified")
+
+    assert not _requires_persistent_ddl("CREATE TEMP TABLE _temp_rows (id integer)")
+    assert not _requires_persistent_ddl(
+        "DROP TABLE IF EXISTS pg_temp._temp_rows"
+    )
