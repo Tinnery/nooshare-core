@@ -70,8 +70,8 @@ def main() -> int:
             "host": os.environ.get("PGHOST", "127.0.0.1"),
             "port": int(os.environ.get("PGPORT", "15432")),
             "user": os.environ.get("PGUSER", "nooshare"),
-            "password": os.environ.get("PGPASSWORD") or None,
             "dbname": os.environ.get("PGDATABASE", "nooshare"),
+            "passfile": "/dev/null",
         }
         result = execute_request(connection_config, request, statement["statement_type"])
         result_bytes = encrypt_result(result, result_public_key_b64)
