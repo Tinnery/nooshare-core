@@ -1,4 +1,4 @@
-name: Pro PostgreSQL Execute (Encrypted)
+name: Development PostgreSQL Execute (Encrypted)
 
 on:
   issues:
@@ -61,7 +61,7 @@ jobs:
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
-          PGDATABASE: nooshare
+          NOOSHARE_ENV: dev
           RUNNER_TEMP: ${{ runner.temp }}
         run: python -m nooshare_core.executor.issue_runner
 
