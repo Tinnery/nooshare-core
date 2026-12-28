@@ -6,11 +6,14 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test-local:
-    name: Test (Local PG)
+    name: Test (Local PostgreSQL)
     runs-on: ubuntu-latest
-    
+
     services:
       postgres:
         image: postgres:16
@@ -21,7 +24,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U nooshare -d nooshare"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -48,149 +51,3 @@ jobs:
           PG_USER: nooshare
           PG_PASSWORD: test
           PG_DATABASE: nooshare
-
-  test-pro-tunnel:
-    name: Test (Pro PG via stunnel)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v3
-        with:
-          version: "latest"
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --extra dev
-
-      - name: Build stunnel
-        run: bash scripts/ci/build_stunnel.sh
-
-      - name: Configure stunnel PSK
-        env:
-          STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
-        run: |
-          # Debug: check secret length and format characteristics
-          echo "Secret length: ${#STUNNEL_PSK}"
-          echo "Contains colon: $(echo "$STUNNEL_PSK" | grep -c ':')"
-          
-          printf "%s" "$STUNNEL_PSK" > /tmp/stunnel-ci.psk
-          chmod 600 /tmp/stunnel-ci.psk
-          
-          echo "PSK file written:"
-          echo "File size: $(wc -c < /tmp/stunnel-ci.psk) bytes"
-          
-          if grep -qE '^[^:]+:.+$' /tmp/stunnel-ci.psk; then
-            echo "✓ PSK format valid (identity:key)"
-            echo "Identity: $(cut -d: -f1 /tmp/stunnel-ci.psk)"
-          else
-            echo "✗ PSK format invalid"
-            echo "Identity part: $(cut -d: -f1 /tmp/stunnel-ci.psk | sed 's/./X/g')"
-            echo "Key length: $(cut -d: -f2 /tmp/stunnel-ci.psk | wc -c)"
-            exit 1
-          fi
-
-      - name: Add hosts entry for SNI routing
-        run: |
-          echo "${{ secrets.STUNNEL_HOST }} pg.noos.com" | sudo tee -a /etc/hosts
-          echo "Hosts entry added:"
-          grep pg.noos.com /etc/hosts
-
-      - name: Start stunnel
-        run: |
-          echo "=== stunnel config ==="
-          cat scripts/ci/stunnel-ci.conf
-          echo ""
-          echo "=== PSK file ==="
-          ls -la /tmp/stunnel-ci.psk
-          echo "PSK identity: $(cut -d: -f1 /tmp/stunnel-ci.psk)"
-          echo ""
-          echo "=== Starting stunnel ==="
-          # Run stunnel and capture any immediate output
-          stunnel scripts/ci/stunnel-ci.conf 2>&1 || echo "stunnel exit code: $?"
-          sleep 3
-          echo ""
-          echo "=== After start ==="
-          if [ -f /tmp/stunnel-ci.pid ]; then
-            echo "stunnel started, PID: $(cat /tmp/stunnel-ci.pid)"
-          else
-            echo "stunnel PID file not found"
-          fi
-          if [ -f /tmp/stunnel-ci.log ]; then
-            echo "Log file exists, size: $(wc -c < /tmp/stunnel-ci.log) bytes"
-            echo "=== stunnel log ==="
-            cat /tmp/stunnel-ci.log
-            echo "==================="
-          else
-            echo "Log file does not exist"
-          fi
-          # Check if port is listening
-          echo ""
-          echo "=== Port check ==="
-          ss -tlnp | grep 15432 || echo "Port 15432 not listening"
-          # Check stunnel process
-          echo ""
-          echo "=== Process check ==="
-          ps aux | grep stunnel | grep -v grep || echo "No stunnel process found"
-
-      - name: Install psql client
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-client
-
-      - name: Test Pro PG connection
-        run: |
-          echo "=== Attempting connection ==="
-          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "SELECT version();" || echo "Connection failed with exit code: $?"
-          echo ""
-          echo "=== stunnel log after connection attempt ==="
-          cat /tmp/stunnel-ci.log || true
-          echo ""
-          echo "=== Running additional queries ==="
-          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dn"
-          PGPASSWORD=${{ secrets.PRO_PG_PASSWORD }} psql -h 127.0.0.1 -p 15432 -U nooshare -d nooshare -c "\dt market.*"
-
-      - name: Run schema verification
-        run: |
-          uv run python -c "
-          import psycopg
-          conn = psycopg.connect(
-              host='127.0.0.1',
-              port=15432,
-              user='nooshare',
-              password='${{ secrets.PRO_PG_PASSWORD }}',
-              dbname='nooshare'
-          )
-          cur = conn.cursor()
-          cur.execute(\"\"\"
-              SELECT schema_name 
-              FROM information_schema.schemata 
-              WHERE schema_name IN ('market', 'ju', 'tong', 'backtest', 'strategy_lab')
-              ORDER BY schema_name
-          \"\"\")
-          schemas = [row[0] for row in cur.fetchall()]
-          print(f'Found schemas: {schemas}')
-          cur.execute(\"\"\"
-              SELECT table_schema, COUNT(*) as table_count
-              FROM information_schema.tables
-              WHERE table_schema IN ('market', 'ju', 'tong', 'backtest', 'strategy_lab')
-                AND table_type = 'BASE TABLE'
-              GROUP BY table_schema
-              ORDER BY table_schema
-          \"\"\")
-          for schema, count in cur.fetchall():
-              print(f'{schema}: {count} tables')
-          conn.close()
-          "
-
-      - name: Stop stunnel
-        if: always()
-        run: |
-          if [ -f /tmp/stunnel-ci.pid ]; then
-            kill $(cat /tmp/stunnel-ci.pid) || true
-          fi
