@@ -132,7 +132,7 @@ cp .env.example .env
 
 主要环境变量：
 
-- PostgreSQL：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、
+- PostgreSQL：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`NOOSHARE_ENV`、
   `PGCONNECT_TIMEOUT`（标准 libpq 名称）。
 - RustFS：`RUSTFS_ENDPOINT`、`RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`、
   `RUSTFS_BUCKET`、`RUSTFS_REGION`、`RUSTFS_VERIFY_SSL`、
@@ -416,7 +416,7 @@ export PGHOST=127.0.0.1
 export PGPORT=<test-port>
 export PGUSER=<test-role-with-CREATEDB>
 export PGPASSWORD=<test-password>
-export PGDATABASE=nooshare
+export NOOSHARE_ENV=dev
 .venv/bin/pytest -q
 ```
 
