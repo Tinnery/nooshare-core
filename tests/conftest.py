@@ -1,6 +1,6 @@
 import pytest
 from sqlalchemy import create_engine, text
-from nooshare_data.config import StunnelConfig, PostgresConfig, RustFSConfig, Settings
+from nooshare_data.config import StunnelConfig, PostgresConfig, Settings
 from nooshare_data.schema.base import Base
 
 # Import all schema modules to register them with Base.metadata
@@ -20,7 +20,6 @@ def stunnel_config():
         psk_identity="k-ci",
         psk_key="test-key-value",
         pg_sni="pg.noos.com",
-        rustfs_sni="rustfs.noos.com",
     )
 
 

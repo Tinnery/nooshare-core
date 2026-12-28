@@ -29,11 +29,9 @@ class StunnelConfig(BaseSettings):
     psk_identity: str = "k-ci"
     psk_key: str = ""
     pg_sni: str = "pg.noos.com"
-    rustfs_sni: str = "rustfs.noos.com"
 
     # 本地监听端口（stunnel client 模式）
     local_pg_port: int = 15432
-    local_rustfs_port: int = 19000
 
     @property
     def psk_line(self) -> str:
@@ -71,17 +69,6 @@ class PostgresConfig(BaseSettings):
         }
 
 
-class RustFSConfig(BaseSettings):
-    """RustFS (S3 兼容) 连接配置。"""
-
-    model_config = SettingsConfigDict(env_prefix="RUSTFS_")
-
-    endpoint: str = "http://localhost:9000"
-    access_key: str = ""
-    secret_key: str = ""
-    bucket: str = "nooshare"
-
-
 class Settings(BaseSettings):
     """NooShare Data 全局配置根。"""
 
@@ -89,7 +76,6 @@ class Settings(BaseSettings):
 
     stunnel: StunnelConfig = Field(default_factory=StunnelConfig)
     postgres: PostgresConfig = Field(default_factory=PostgresConfig)
-    rustfs: RustFSConfig = Field(default_factory=RustFSConfig)
 
 
 def load_settings() -> Settings:

@@ -1,12 +1,12 @@
 # nooshare-data
 
-NooShare 数据仓库 — schema、参考数据、隧道管理。
+NooShare 数据仓库 — schema、参考数据、Pro PostgreSQL 加密执行器。
 
 ## 职责
 
 - 数据库 schema 与 migrations
 - 参考数据（CSV/JSON）
-- stunnel 内网穿透管理（连接 Pro 主机的 PG 和 RustFS）
+- Pro PostgreSQL 混合加密执行器（RSA-OAEP + AES-GCM）
 - 统一配置管理
 
 ## 快速开始
@@ -30,13 +30,11 @@ uv run nooshare-data --help
 
 ```
 nooshare-data/
-├── nooshare_data/      # Python 包
-│   ├── config.py       # 统一配置
-│   ├── tunnel.py       # stunnel 隧道管理
-│   └── cli.py          # CLI 入口
-├── schema/             # 数据库 schema / migrations
-├── reference/          # 参考数据
-├── scripts/            # 运维脚本
+├── nooshare_data/
+│   ├── config.py       # 统一配置（身份常量、Stunnel、Postgres）
+│   ├── executor/       # Pro PostgreSQL 加密执行器
+│   └── schema/         # SQLAlchemy ORM 模型
+├── scripts/            # CI 构建脚本
 └── tests/
 ```
 
