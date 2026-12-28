@@ -39,3 +39,19 @@ nooshare-data/
 ├── scripts/            # 运维脚本
 └── tests/
 ```
+
+
+## Pro PostgreSQL execution
+
+The Pro executor is owner-triggered only. Requests are submitted as encrypted
+JSON in a new Issue titled `[pro-pg-execute] ...`; do not put SQL or business
+data in plaintext Issue content. The workflow connects only to database
+`nooshare` as role `nooshare`, uses AST-checked single-statement SELECT or
+INSERT/UPDATE/DELETE, and encrypts result data for the one-time public key
+included in the request. Encrypted result Artifacts are retained for one day.
+
+The repository Actions secret `PRO_PG_REQUEST_PRIVATE_KEY` must contain the
+PEM private key corresponding to
+`nooshare_data/executor/pro_pg_request_public.pem`. Never commit the private
+key. Read requests are read-only. Write requests roll back by default; a
+commit requires both `commit: true` and `commit_confirmation: "COMMIT"`.
