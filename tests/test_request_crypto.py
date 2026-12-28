@@ -5,7 +5,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from nooshare_core.executor.request_crypto import (
+from nooshare_core.warehouse.executor.request_crypto import (
     ISSUE_SCHEMA,
     RequestCryptoError,
     build_issue_body,

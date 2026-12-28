@@ -1,4 +1,4 @@
-from nooshare_core.executor.inspect_pg_permissions import validate_identity
+from nooshare_core.warehouse.executor.inspect_pg_permissions import validate_identity
 
 
 def test_validate_identity_accepts_expected_database_and_login():

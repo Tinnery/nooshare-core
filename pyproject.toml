@@ -1,7 +1,7 @@
 [project]
 name = "nooshare-core"
 version = "0.1.0"
-description = "NooShare 核心基础设施 — schema、迁移、参考数据、隧道与对象存储访问"
+description = "NooShare 核心平台 — Warehouse、Strategy 与 Backtest"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13",
@@ -12,24 +12,65 @@ dependencies = [
     "sqlalchemy>=2.0",
     "cryptography>=43,<47",
     "sqlglot>=27,<31",
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "psycopg2-binary>=2.9",
+    "python-dotenv>=1.0",
+    "typer>=0.12.0",
+    "tqdm>=4.65",
+    "tabulate>=0.9",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",
+    "import-linter>=2.0",
     "moto[s3]>=5.0",
 ]
 
 [project.scripts]
 nooshare = "nooshare_core.cli:main"
+nooshare-warehouse = "nooshare_core.warehouse.cli:app"
+strategy = "nooshare_core.strategy.cli:app"
+backtest = "nooshare_core.backtest.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+artifacts = ["nooshare_core/warehouse/executor/pro_pg_request_public.pem"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["nooshare_core"]
+
+[tool.importlinter]
+root_package = "nooshare_core"
+
+[[tool.importlinter.contracts]]
+name = "Dependency direction: strategy -> backtest -> warehouse"
+type = "layers"
+layers = [
+    "nooshare_core.strategy",
+    "nooshare_core.backtest",
+    "nooshare_core.warehouse",
+]
+
+[[tool.importlinter.contracts]]
+name = "Warehouse does not depend on Backtest or Strategy"
+type = "forbidden"
+source_modules = ["nooshare_core.warehouse"]
+forbidden_modules = ["nooshare_core.backtest", "nooshare_core.strategy"]
+
+[[tool.importlinter.contracts]]
+name = "Strategy and Backtest never import database drivers"
+type = "forbidden"
+source_modules = ["nooshare_core.strategy", "nooshare_core.backtest"]
+forbidden_modules = ["psycopg", "psycopg2", "sqlalchemy", "asyncpg", "sqlite3", "alembic"]
 
 [tool.ruff]
 line-length = 100
@@ -37,6 +78,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Migrated upstream test suites preserve their existing assertions/fixtures.
+"tests/backtest/**" = ["E402", "E741", "F401", "F821", "F841"]
+"tests/strategy/**" = ["E402", "E712", "E731", "E741", "F401"]
+"tests/warehouse/**" = ["F401"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
