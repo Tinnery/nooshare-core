@@ -25,6 +25,10 @@ MAX_REQUEST_PLAINTEXT_BYTES = 32_768
 class RequestCryptoError(ValueError):
     """A safe encrypted-request envelope error."""
 
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
 
 def _decode_b64(value: str, field: str) -> bytes:
     if not isinstance(value, str) or not value:
