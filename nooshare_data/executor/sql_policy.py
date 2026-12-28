@@ -16,6 +16,27 @@ class SQLPolicyError(ValueError):
 
 
 WRITE_TAGS = {"InsertStmt", "UpdateStmt", "DeleteStmt"}
+READ_SIDE_EFFECT_FUNCTIONS = {
+    "nextval",
+    "setval",
+    "pg_notify",
+    "set_config",
+    "pg_advisory_lock",
+    "pg_advisory_lock_shared",
+    "pg_advisory_xact_lock",
+    "pg_advisory_xact_lock_shared",
+    "pg_advisory_unlock",
+    "pg_advisory_unlock_shared",
+    "pg_advisory_unlock_all",
+    "lo_create",
+    "lo_unlink",
+    "lo_import",
+    "lo_export",
+    "lowrite",
+    "lo_truncate",
+    "pg_logical_emit_message",
+    "dblink_exec",
+}
 
 
 def _walk_tags(value: Any):
@@ -28,6 +49,25 @@ def _walk_tags(value: Any):
     elif isinstance(value, (tuple, list)):
         for child in value:
             yield from _walk_tags(child)
+
+
+def _walk_function_calls(value: Any):
+    if isinstance(value, dict):
+        if value.get("@") == "FuncCall":
+            yield value
+        for child in value.values():
+            yield from _walk_function_calls(child)
+    elif isinstance(value, (tuple, list)):
+        for child in value:
+            yield from _walk_function_calls(child)
+
+
+def _function_name(call: dict[str, Any]) -> str:
+    parts = call.get("funcname") or ()
+    if not parts:
+        return ""
+    last = parts[-1]
+    return str(last.get("sval", "")).lower() if isinstance(last, dict) else ""
 
 
 def validate_sql(sql_text: str, mode: str) -> dict[str, Any]:
@@ -62,6 +102,11 @@ def validate_sql(sql_text: str, mode: str) -> dict[str, Any]:
             raise SQLPolicyError("SELECT_ROW_LOCKING_NOT_ALLOWED")
         if write_count:
             raise SQLPolicyError("DATA_MODIFYING_CTE_NOT_ALLOWED")
+        if any(
+            _function_name(call) in READ_SIDE_EFFECT_FUNCTIONS
+            for call in _walk_function_calls(tree)
+        ):
+            raise SQLPolicyError("READ_SIDE_EFFECT_FUNCTION_NOT_ALLOWED")
         return {"statement_type": "SELECT"}
 
     if root_tag not in WRITE_TAGS:
