@@ -99,6 +99,9 @@ def run_migrations_online() -> None:
                 raise RuntimeError(
                     "Connected database does not match the NOOSHARE_ENV-selected target"
                 )
+            # current_database() starts an implicit read transaction; close it
+            # before Alembic opens the migration transaction.
+            connection.rollback()
             _configure(connection=connection)
             with context.begin_transaction():
                 context.run_migrations()
