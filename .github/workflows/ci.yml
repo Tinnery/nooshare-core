@@ -27,4 +27,4 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e . pytest
       - name: Run unit tests (no shared database access)
-        run: python -m pytest -q -m "not integration_local"
+        run: python -m pytest -q -m "not integration and not integration_local"
