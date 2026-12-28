@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from sqlalchemy import Engine, create_engine, inspect as sqlalchemy_inspect
+from sqlalchemy import Engine, create_engine, event, inspect as sqlalchemy_inspect
 from sqlalchemy.exc import SQLAlchemyError
 
 from nooshare_core.config import PostgresConfig, load_settings
@@ -17,9 +17,31 @@ from .exceptions import (
     DatabaseError,
     translate_database_error,
 )
-from .query import QueryResult, execute_read, execute_write
+from .query import QueryResult, execute_read, execute_write, validate_read_sql
 from .session import create_session_factory, session_scope
 from .transaction import readonly_transaction, transaction_scope
+
+
+
+def _install_primary_write_guard(engine: Engine, postgres: PostgresConfig) -> None:
+    """Reject non-read SQL on the primary target unless separately authorized."""
+    if postgres.environment != "primary":
+        return
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def guard_primary_write(connection, cursor, statement, parameters, context, executemany):
+        if postgres.primary_write_is_authorized:
+            return
+        normalized = statement.strip().rstrip(";").strip().casefold()
+        if normalized == "set transaction read only":
+            return
+        try:
+            validate_read_sql(statement)
+        except Exception as exc:
+            raise DatabaseConfigurationError(
+                "Writes to the primary database require separate authorization "
+                "and NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
+            ) from exc
 
 
 def create_db_engine(
@@ -38,12 +60,14 @@ def create_db_engine(
     if postgres.connect_timeout > 0:
         connect_args["connect_timeout"] = postgres.connect_timeout
     try:
-        return create_engine(
+        engine = create_engine(
             postgres.sqlalchemy_url(),
             echo=echo,
             pool_pre_ping=pool_pre_ping,
             connect_args=connect_args,
         )
+        _install_primary_write_guard(engine, postgres)
+        return engine
     except SQLAlchemyError as exc:
         raise translate_database_error(exc) from exc
 
@@ -63,6 +87,8 @@ class Database:
         self._engine = engine or create_db_engine(
             self.postgres_config, echo=echo, pool_pre_ping=pool_pre_ping
         )
+        if engine is not None:
+            _install_primary_write_guard(self._engine, self.postgres_config)
         self._session_factory = create_session_factory(self._engine)
         self._closed = False
 
