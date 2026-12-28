@@ -10,7 +10,7 @@ dependencies = [
     "boto3>=1.34",
     "sqlalchemy>=2.0",
     "cryptography>=43,<47",
-    "pglast>=8,<9",
+    "sqlglot>=27,<31",
 ]
 
 [project.optional-dependencies]
