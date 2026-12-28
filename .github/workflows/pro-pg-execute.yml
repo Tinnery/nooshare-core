@@ -37,7 +37,7 @@ jobs:
           python -m pip install --quiet \
             'psycopg[binary]>=3.2,<4' \
             'cryptography>=43,<47' \
-            'pglast>=8,<9'
+            'sqlglot>=27,<31'
 
       - name: Configure stunnel PSK
         env:
