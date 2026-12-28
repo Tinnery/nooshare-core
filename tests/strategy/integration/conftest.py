@@ -109,7 +109,7 @@ def disposable_database(*, indicators: bool) -> Iterator[str]:
             )
         pytest.skip(f"{reason}; set BACKTEST_REQUIRE_DB=1 to make this a failure")
 
-    dbname = f"nooshare_ci_chain_{uuid.uuid4().hex[:8]}"
+    dbname = f"nooshare_test_ci_chain_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{dbname}"')
     try:
@@ -117,7 +117,12 @@ def disposable_database(*, indicators: bool) -> Iterator[str]:
             warehouse,
             dbname,
             {
-                "warehouse_pg_database": dbname,
+                "NOOSHARE_ENV": "test",
+            "NOOSHARE_TEST_DATABASE": dbname,
+            "PGHOST": PG_HOST,
+            "PGPORT": PG_PORT,
+            "PGUSER": PG_USER,
+            "PGPASSWORD": PG_PASSWORD,
                 "warehouse_pg_host": PG_HOST,
                 "warehouse_pg_port": PG_PORT,
                 "warehouse_pg_user": PG_USER,
@@ -137,7 +142,12 @@ def disposable_database(*, indicators: bool) -> Iterator[str]:
                     "PG_PORT": PG_PORT,
                     "PG_USER": PG_USER,
                     "PG_PASSWORD": PG_PASSWORD,
-                    "PG_DATABASE": dbname,
+                    "NOOSHARE_ENV": "test",
+            "NOOSHARE_TEST_DATABASE": dbname,
+            "PG_HOST": PG_HOST,
+            "PG_PORT": PG_PORT,
+            "PG_USER": PG_USER,
+            "PG_PASSWORD": PG_PASSWORD,
                 },
             )
         yield admin_url(dbname)
