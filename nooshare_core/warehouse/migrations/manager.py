@@ -137,10 +137,18 @@ class MigrationManager:
             "heads": self.heads(),
         }
 
+    def _require_migration_write_authorization(self, operation: str) -> None:
+        if not self.postgres_config.migration_write_is_authorized:
+            raise PermissionError(
+                f"{operation} requires an explicitly authorised {self.postgres_config.environment} database target"
+            )
+
     def upgrade(self, revision: str = "head") -> None:
+        self._require_migration_write_authorization("Migration upgrade")
         command.upgrade(self.config, revision)
 
     def downgrade(self, revision: str = "base") -> None:
+        self._require_migration_write_authorization("Migration downgrade")
         command.downgrade(self.config, revision)
 
     def check(self) -> None:
@@ -148,6 +156,7 @@ class MigrationManager:
         command.check(self.config)
 
     def autogenerate(self, message: str, *, rev_id: str | None = None) -> None:
+        self._require_migration_write_authorization("Migration autogenerate")
         self.config.attributes["postgres_config"] = self.postgres_config
         kwargs: dict[str, Any] = {"message": message, "autogenerate": True}
         if rev_id is not None:
