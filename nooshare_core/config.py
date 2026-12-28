@@ -35,9 +35,9 @@ class PostgresConfig(BaseSettings):
     environment: Literal["dev", "primary", "test"] = Field(
         validation_alias="NOOSHARE_ENV"
     )
-    host: str = Field(default="localhost", validation_alias="PGHOST")
-    port: int = Field(default=5432, validation_alias="PGPORT")
-    user: str = Field(default="nooshare", validation_alias="PGUSER")
+    host: str = Field(validation_alias="PGHOST")
+    port: int = Field(validation_alias="PGPORT")
+    user: str = Field(validation_alias="PGUSER")
     password: str = Field(default="", validation_alias="PGPASSWORD", repr=False)
     connect_timeout: int = Field(default=10, validation_alias="PGCONNECT_TIMEOUT")
 
