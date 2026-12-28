@@ -10,7 +10,7 @@ from typing import Any
 
 import psycopg
 
-from nooshare_core.config import load_settings
+from nooshare_core.config import EXPECTED_DATABASE, load_settings
 from nooshare_core.warehouse.executor.request_execution import ExecutionError, execute_request, validate_request
 from nooshare_core.warehouse.executor.request_crypto import (
     RequestCryptoError,
