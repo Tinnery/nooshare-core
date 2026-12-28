@@ -68,6 +68,8 @@ class PostgresConfig(BaseSettings):
     connect_timeout: int = Field(default=10, validation_alias="PGCONNECT_TIMEOUT")
     primary_write_authorized: bool = Field(default=False, validation_alias="NOOSHARE_PRIMARY_WRITE_AUTHORIZED")
     primary_write_confirmation: str = Field(default="", validation_alias="NOOSHARE_CONFIRM_PRIMARY_WRITE", repr=False)
+    dev_ddl_authorized: bool = Field(default=False, validation_alias="NOOSHARE_DEV_DDL_AUTHORIZED")
+    dev_ddl_confirmation: str = Field(default="", validation_alias="NOOSHARE_CONFIRM_DEV_DDL", repr=False)
 
     @model_validator(mode="after")
     def validate_database_target(self) -> "PostgresConfig":
@@ -87,6 +89,22 @@ class PostgresConfig(BaseSettings):
     def primary_write_is_authorized(self) -> bool:
         """Require both an authorization signal and an exact target confirmation."""
         return (self.environment == "primary" and self.primary_write_authorized and self.primary_write_confirmation == PRIMARY_DATABASE)
+
+    @property
+    def dev_ddl_is_authorized(self) -> bool:
+        return (
+            self.environment == "dev"
+            and self.dev_ddl_authorized
+            and self.dev_ddl_confirmation == DEV_DATABASE
+        )
+
+    @property
+    def migration_write_is_authorized(self) -> bool:
+        if self.environment == "test":
+            return True
+        if self.environment == "dev":
+            return self.dev_ddl_is_authorized
+        return self.primary_write_is_authorized
 
     @property
     def dsn(self) -> str:
