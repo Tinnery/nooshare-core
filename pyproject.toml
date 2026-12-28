@@ -1,9 +1,10 @@
 [project]
 name = "nooshare-data"
 version = "0.1.0"
-description = "NooShare 数据仓库 — schema、参考数据"
+description = "NooShare 数据仓库 — schema、迁移、参考数据、隧道与对象存储访问"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.13",
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "psycopg[binary]>=3.0",
@@ -17,12 +18,31 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",
+    "moto[s3]>=5.0",
 ]
+
+[project.scripts]
+nooshare = "nooshare_data.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build.targets.wheel]
+packages = ["nooshare_data"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: fast unit tests without external services",
+    "integration_mock: integration tests against in-process mocks/fakes",
+    "integration_local: integration tests against isolated local services",
+    "external: tests requiring external infrastructure (not run by default)",
+]

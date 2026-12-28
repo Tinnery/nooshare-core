@@ -1,4 +1,3 @@
-from decimal import Decimal
 """Tong daily bar tables (stock/index/ETF).
 
 These tables store raw daily OHLCV data from TDX .day binary files.
@@ -19,6 +18,7 @@ Design notes:
 """
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,

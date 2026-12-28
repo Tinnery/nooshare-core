@@ -28,14 +28,9 @@ jobs:
       - name: Validate Pro PostgreSQL password secret
         env:
           PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
-          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
         run: |
           if [ -z "${PRO_PG_PASSWORD:-}" ]; then
             echo "::error::PRO_PG_PASSWORD_SECRET_MISSING"
-            exit 1
-          fi
-          if [ -z "${PGPASSWORD:-}" ]; then
-            echo "::error::PRO_PG_PASSWORD_MAPPING_MISSING"
             exit 1
           fi
 
@@ -46,56 +41,22 @@ jobs:
       - name: Build the existing stunnel client
         run: bash scripts/ci/build_stunnel.sh
 
-      - name: Install project and executor dependencies
-        run: python -m pip install --quiet .
+      - name: Install executor dependencies
+        run: |
+          python -m pip install --quiet \
+            'psycopg[binary]>=3.2,<4' \
+            'cryptography>=43,<47' \
+            'sqlglot>=27,<31'
 
-      - name: Configure stunnel PSK
+      - name: Start Pro PostgreSQL tunnel
         env:
           STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
-        run: |
-          python - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          value = os.environ.get("STUNNEL_PSK", "")
-          if not re.fullmatch(r"[^:\r\n]+:[^\r\n]+", value):
-              raise SystemExit("STUNNEL_PSK_MISSING_OR_INVALID")
-          path = Path("/tmp/stunnel-ci.psk")
-          path.write_text(value, encoding="utf-8")
-          path.chmod(0o600)
-          PY
-
-      - name: Configure tunnel endpoint
-        env:
           STUNNEL_HOST: ${{ secrets.STUNNEL_HOST }}
-        run: |
-          if [ -z "$STUNNEL_HOST" ]; then
-            echo "STUNNEL_HOST_MISSING"
-            exit 1
-          fi
-          printf '%s pg.noos.com\n' "$STUNNEL_HOST" | sudo tee -a /etc/hosts >/dev/null
-
-      - name: Start existing Pro PostgreSQL tunnel
-        run: |
-          stunnel scripts/ci/stunnel-ci.conf
-          python - <<'PY'
-          import socket
-          import time
-
-          for _ in range(20):
-              try:
-                  with socket.create_connection(("127.0.0.1", 15432), timeout=2):
-                      break
-              except OSError:
-                  time.sleep(1)
-          else:
-              raise SystemExit("STUNNEL_LOCAL_LISTENER_UNAVAILABLE")
-          PY
+        run: PYTHONPATH=. python scripts/ci/pro_tunnel.py start
 
       - name: Execute owner-issued encrypted request
         env:
-          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           PRO_PG_REQUEST_PRIVATE_KEY: ${{ secrets.PRO_PG_REQUEST_PRIVATE_KEY }}
           PGHOST: 127.0.0.1
           PGPORT: "15432"
@@ -115,7 +76,7 @@ jobs:
 
       - name: Stop stunnel
         if: always()
-        run: |
-          if [ -s /tmp/stunnel-ci.pid ]; then
-            sudo kill "$(cat /tmp/stunnel-ci.pid)" || true
-          fi
+        env:
+          STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
+          STUNNEL_HOST: ${{ secrets.STUNNEL_HOST }}
+        run: PYTHONPATH=. python scripts/ci/pro_tunnel.py stop || true

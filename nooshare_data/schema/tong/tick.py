@@ -1,4 +1,3 @@
-from decimal import Decimal
 """Tong tick data tables (g4tic_tick_record, g4tic_tick, g4tic_tick_ingest_manifest).
 
 g4tic_tick_record: tick 记录元数据表
@@ -23,6 +22,7 @@ g4tic_tick_ingest_manifest: 逐笔落库来源批次清单（P1-D 来源治理�
 """
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
