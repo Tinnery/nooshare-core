@@ -285,13 +285,14 @@ def test_legacy_reference_implementations_are_restored() -> None:
 
 def test_strategy_artifact_builder_is_an_independent_plugin_wheel() -> None:
     """Thesis artifacts are own plugin wheels, never the whole nooshare_core wheel."""
-    source = (STRATEGY_ROOT / "artifacts" / "build.py").read_text(encoding="utf-8")
+    source = (STRATEGY_ROOT / "contract" / "artifact.py").read_text(encoding="utf-8")
+    facade = (STRATEGY_ROOT / "artifacts" / "build.py").read_text(encoding="utf-8")
     assert '["uv", "build"' not in source
-    assert '"nooshare_plugin_"' in source or "nooshare_plugin_" in source
     assert "nooshare_plugin_" in source
     assert "entry_points.txt" in source
     assert "plugin_identity.json" in source
     assert "RECORD" in source
+    assert "build_plugin_artifact" in facade
 
 
 def test_import_linter_contracts_are_configured() -> None:
