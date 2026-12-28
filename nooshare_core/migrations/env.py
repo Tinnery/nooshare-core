@@ -16,7 +16,7 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 
 from nooshare_core.config import PostgresConfig, load_settings
 from nooshare_core.schema import Base
@@ -79,14 +79,10 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    if (
-        isinstance(postgres_config, PostgresConfig)
-        and postgres_config.environment == "primary"
-        and not postgres_config.primary_write_is_authorized
-    ):
+    if isinstance(postgres_config, PostgresConfig) and not postgres_config.migration_write_is_authorized:
         raise RuntimeError(
-            "Primary migrations require separate authorization and "
-            "NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
+            "Migrations require disposable test mode, or separate DDL authorization "
+            "and exact target confirmation for a shared database"
         )
     connect_args = {}
     if isinstance(postgres_config, PostgresConfig) and postgres_config.connect_timeout > 0:
@@ -98,6 +94,11 @@ def run_migrations_online() -> None:
     )
     try:
         with engine.connect() as connection:
+            actual_database = connection.execute(text("SELECT current_database()")).scalar_one()
+            if actual_database != postgres_config.database:
+                raise RuntimeError(
+                    "Connected database does not match the NOOSHARE_ENV-selected target"
+                )
             _configure(connection=connection)
             with context.begin_transaction():
                 context.run_migrations()
