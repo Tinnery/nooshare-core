@@ -1,8 +1,10 @@
 """配置加载测试。"""
 
 import pytest
+from sqlalchemy import create_engine
 
 from nooshare_core.config import StunnelConfig, PostgresConfig
+from nooshare_core.database import Database, DatabaseConfigurationError
 
 
 def test_stunnel_psk_line():
@@ -69,3 +71,24 @@ def test_primary_write_requires_independent_authorization_and_confirmation():
         primary_write_confirmation="nooshare_dev",
     )
     assert wrong_target_confirmation.primary_write_is_authorized is False
+
+
+def test_primary_engine_rejects_writes_without_authorization():
+    engine = create_engine("sqlite://")
+    with Database(PostgresConfig(environment="primary"), engine=engine) as db:
+        with db.connection() as connection:
+            assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+            with pytest.raises(DatabaseConfigurationError):
+                connection.exec_driver_sql("CREATE TABLE blocked_write (id integer)")
+
+
+def test_primary_engine_allows_writes_only_after_explicit_authorization():
+    engine = create_engine("sqlite://")
+    config = PostgresConfig(
+        environment="primary",
+        primary_write_authorized=True,
+        primary_write_confirmation="nooshare",
+    )
+    with Database(config, engine=engine) as db:
+        with db.connection() as connection:
+            connection.exec_driver_sql("CREATE TABLE authorized_write (id integer)")
