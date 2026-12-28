@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
-import stat
-from pathlib import Path
 
 import boto3
 import pytest
@@ -17,40 +14,16 @@ from nooshare_core.cli import main
 
 pytestmark = pytest.mark.integration_mock
 
-FAKE_STUNNEL = r"""#!/usr/bin/env python3
-import re
-import signal
-import socket
-import sys
-import time
-
-config_path = sys.argv[1]
-text = open(config_path, encoding="utf-8").read()
-match = re.search(r"accept\s*=\s*([^:]+):(\d+)", text)
-host, port = match.group(1), int(match.group(2))
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-sock.bind((host, port))
-sock.listen(5)
-
-def stop(*args):
-    try:
-        sock.close()
-    finally:
-        sys.exit(0)
-
-signal.signal(signal.SIGTERM, stop)
-signal.signal(signal.SIGINT, stop)
-while True:
-    time.sleep(0.2)
-"""
-
 
 @pytest.fixture(autouse=True)
 def _isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for key in list(os.environ):
-        if key.startswith("RUSTFS_"):
+        if key.startswith(("RUSTFS_", "PG")) or key in {
+            "NOOSHARE_ENV", "NOOSHARE_TEST_DATABASE",
+            "NOOSHARE_PRIMARY_WRITE_AUTHORIZED", "NOOSHARE_CONFIRM_PRIMARY_WRITE",
+            "NOOSHARE_DEV_DDL_AUTHORIZED", "NOOSHARE_CONFIRM_DEV_DDL",
+        }:
             monkeypatch.delenv(key, raising=False)
 
 
@@ -61,25 +34,15 @@ def _run(capsys, argv):
 
 
 def _set_pg_env(monkeypatch, config):
+    monkeypatch.setenv("NOOSHARE_ENV", config.environment)
+    if config.environment == "test":
+        monkeypatch.setenv("NOOSHARE_TEST_DATABASE", config.database)
     monkeypatch.setenv("PGHOST", config.host)
     monkeypatch.setenv("PGPORT", str(config.port))
     monkeypatch.setenv("PGUSER", config.user)
     monkeypatch.setenv("PGPASSWORD", config.password)
     monkeypatch.setenv("PGDATABASE", config.database)
     monkeypatch.setenv("PGCONNECT_TIMEOUT", str(config.connect_timeout))
-
-
-def _fake_binary(tmp_path: Path) -> Path:
-    script = tmp_path / "fake_stunnel"
-    script.write_text(FAKE_STUNNEL, encoding="utf-8")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return script
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def test_help_version_and_usage_error(capsys):
@@ -100,7 +63,7 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     monkeypatch.setenv("PGPORT", "5432")
     monkeypatch.setenv("PGUSER", "nooshare")
     monkeypatch.setenv("PGPASSWORD", "pg-secret-value")
-    monkeypatch.setenv("PGDATABASE", "nooshare")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
     monkeypatch.setenv("RUSTFS_ENDPOINT", "http://localhost:9000")
     monkeypatch.setenv("RUSTFS_ACCESS_KEY", "access-secret-value")
     monkeypatch.setenv("RUSTFS_SECRET_KEY", "rustfs-secret-value")
@@ -116,7 +79,6 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     assert payload["rustfs"]["secret_key_configured"] is True
     for secret in (
         "pg-secret-value",
-        "psk-secret-value",
         "access-secret-value",
         "rustfs-secret-value",
     ):
@@ -127,7 +89,6 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     assert table_code == 0
     for secret in (
         "pg-secret-value",
-        "psk-secret-value",
         "access-secret-value",
         "rustfs-secret-value",
     ):
@@ -137,9 +98,8 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
 def test_config_check_warnings_and_invalid_endpoint(monkeypatch, capsys):
     monkeypatch.setenv("PGHOST", "localhost")
     monkeypatch.setenv("PGUSER", "nooshare")
-    monkeypatch.setenv("PGDATABASE", "nooshare")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
     monkeypatch.delenv("PGPASSWORD", raising=False)
-    monkeypatch.setenv("STUNNEL_PG_SNI", "pg.noos.com")
     monkeypatch.setenv("RUSTFS_ENDPOINT", "not-a-url")
     code, out, _ = _run(capsys, ["config", "check", "--json"])
     assert code == 1
@@ -200,7 +160,7 @@ def test_db_check_failure_is_sanitized(monkeypatch, capsys):
     monkeypatch.setenv("PGPORT", "1")
     monkeypatch.setenv("PGUSER", "nooshare")
     monkeypatch.setenv("PGPASSWORD", "never-print-this-password")
-    monkeypatch.setenv("PGDATABASE", "nooshare")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
     monkeypatch.setenv("PGCONNECT_TIMEOUT", "1")
     code, out, err = _run(capsys, ["db", "check", "--json"])
     assert code == 1
@@ -212,6 +172,9 @@ def test_db_check_failure_is_sanitized(monkeypatch, capsys):
 
 
 def test_rustfs_commands(monkeypatch, capsys):
+    # NOOSHARE_ENV is required to construct Settings at all (PostgresConfig is
+    # built eagerly), even though the rustfs commands never touch PostgreSQL.
+    monkeypatch.setenv("NOOSHARE_ENV", "dev")
     monkeypatch.setenv("RUSTFS_ENDPOINT", "http://s3.amazonaws.com")
     monkeypatch.setenv("RUSTFS_ACCESS_KEY", "cli-access-key")
     monkeypatch.setenv("RUSTFS_SECRET_KEY", "cli-secret-key")

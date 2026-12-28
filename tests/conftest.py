@@ -22,16 +22,25 @@ def local_db_tests_enabled() -> bool:
     return os.getenv("NOOSHARE_RUN_LOCAL_DB_TESTS") == "1"
 
 
-def admin_config() -> PostgresConfig:
-    """Connection used only to create/drop disposable prefixed test databases."""
-    return PostgresConfig(
-        host=os.getenv("PGHOST", "127.0.0.1"),
-        port=int(os.getenv("PGPORT", "5432")),
-        user=os.getenv("PGUSER", "nooshare"),
-        password=os.getenv("PGPASSWORD", ""),
-        database=os.getenv("NOOSHARE_TEST_ADMIN_DATABASE", "postgres"),
-        connect_timeout=10,
-    )
+# Captured at import time: some test modules (e.g. CLI tests) delete PG*
+# environment variables for isolation, but creating/dropping disposable
+# databases must still use the real local admin connection.
+_ADMIN_ENV = {
+    key: os.environ.get(key)
+    for key in ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "NOOSHARE_TEST_ADMIN_DATABASE")
+}
+
+
+def admin_config() -> dict:
+    """Administrative connection used only to create/drop disposable test databases."""
+    return {
+        "host": _ADMIN_ENV["PGHOST"] or "127.0.0.1",
+        "port": int(_ADMIN_ENV["PGPORT"] or 5432),
+        "user": _ADMIN_ENV["PGUSER"] or "nooshare",
+        "password": _ADMIN_ENV["PGPASSWORD"] or None,
+        "dbname": _ADMIN_ENV["NOOSHARE_TEST_ADMIN_DATABASE"] or "postgres",
+        "connect_timeout": 10,
+    }
 
 
 @contextmanager
@@ -39,13 +48,14 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
     database_name = f"{prefix}{uuid.uuid4().hex[:12]}"
     assert database_name.startswith("nooshare_test_")
     admin = admin_config()
-    with psycopg.connect(**admin.psycopg_kwargs(), autocommit=True) as admin_conn:
+    with psycopg.connect(**admin, autocommit=True) as admin_conn:
         admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name)))
     test_config = PostgresConfig(
-        host=admin.host,
-        port=admin.port,
-        user=admin.user,
-        password=admin.password,
+        environment="test",
+        host=admin["host"],
+        port=admin["port"],
+        user=admin["user"],
+        password=admin["password"] or "",
         database=database_name,
         connect_timeout=10,
     )
@@ -57,7 +67,7 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
                 raise RuntimeError("Disposable database identity check failed")
         yield test_config
     finally:
-        with psycopg.connect(**admin.psycopg_kwargs(), autocommit=True) as admin_conn:
+        with psycopg.connect(**admin, autocommit=True) as admin_conn:
             admin_conn.execute(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = %s AND pid <> pg_backend_pid()",
@@ -72,11 +82,11 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
 def pg_config():
     """从环境变量加载 PG 连接配置（CI 通过 PGPASSWORD 等注入）。"""
     return PostgresConfig(
+        environment=os.environ["NOOSHARE_ENV"],
         host=os.getenv("PGHOST", "localhost"),
         port=int(os.getenv("PGPORT", "5432")),
         user=os.getenv("PGUSER", "nooshare"),
         password=os.getenv("PGPASSWORD", ""),
-        database=os.getenv("PGDATABASE", "nooshare"),
     )
 
 

@@ -22,7 +22,7 @@ def connection_config():
         "port": int(os.getenv("PGPORT", "5432")),
         "user": os.getenv("PGUSER", "nooshare"),
         "password": os.getenv("PGPASSWORD") or None,
-        "dbname": os.getenv("PGDATABASE", "nooshare"),
+        "dbname": os.getenv("PGDATABASE", "nooshare_dev"),
     }
 
 
@@ -46,7 +46,7 @@ def test_local_postgres_read_and_dml_transactions():
     config = connection_config()
     with psycopg.connect(**config) as conn:
         identity = conn.execute("SELECT current_database(), current_user").fetchone()
-        assert identity == ("nooshare", "nooshare")
+        assert identity == ("nooshare_dev", "nooshare")
         conn.execute(f"DROP TABLE IF EXISTS public.{table_name}")
         conn.execute(
             f"CREATE TABLE public.{table_name} (id integer PRIMARY KEY, value text NOT NULL)"
@@ -60,7 +60,7 @@ def test_local_postgres_read_and_dml_transactions():
             f"SELECT id, value FROM public.{table_name} WHERE id = 1",
         )
         assert read_result["rows"] == [{"id": 1, "value": "initial"}]
-        assert read_result["identity"]["database"] == "nooshare"
+        assert read_result["identity"]["database"] == "nooshare_dev"
         assert read_result["identity"]["current_user"] == "nooshare"
         assert read_result["identity"]["superuser"] is False
 

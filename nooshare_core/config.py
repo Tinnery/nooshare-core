@@ -2,37 +2,83 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # ---------------------------------------------------------------------------
 # 身份常量 — 单一来源
 # ---------------------------------------------------------------------------
 
-EXPECTED_DATABASE = "nooshare"
-"""执行器请求必须针对的数据库名称。"""
+DEV_DATABASE = "nooshare_dev"
+PRIMARY_DATABASE = "nooshare"
+DATABASE_BY_ENV = {"dev": DEV_DATABASE, "primary": PRIMARY_DATABASE}
+TEST_DATABASE_PREFIX = "nooshare_test_"
+EXPECTED_DATABASE = DEV_DATABASE
+"""The GitHub Actions executor is restricted to the development database."""
+"""Legacy name for the unique primary database; runtime selection uses NOOSHARE_ENV."""
 
 EXPECTED_USER = "nooshare"
 """执行器请求必须使用的角色名称。"""
 
 
 class PostgresConfig(BaseSettings):
-    """PostgreSQL 连接配置。
+    """PostgreSQL target selected only through NOOSHARE_ENV.
 
-    环境变量使用标准 libpq 名称（PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE），
-    与 psycopg 和 CI workflow 保持一致。
+    Long-lived targets are dev -> nooshare_dev and primary -> nooshare.
+    Test is reserved for explicitly named disposable nooshare_test_* databases.
+    PGDATABASE is intentionally not a target selector.
     """
 
     model_config = SettingsConfigDict(env_prefix="", populate_by_name=True)
 
+    environment: Literal["dev", "primary", "test"] = Field(validation_alias="NOOSHARE_ENV")
     host: str = Field(default="localhost", validation_alias="PGHOST")
     port: int = Field(default=5432, validation_alias="PGPORT")
     user: str = Field(default="nooshare", validation_alias="PGUSER")
     password: str = Field(default="", validation_alias="PGPASSWORD", repr=False)
-    database: str = Field(default="nooshare", validation_alias="PGDATABASE")
+    database: str = Field(default="", validation_alias="NOOSHARE_TEST_DATABASE")
     connect_timeout: int = Field(default=10, validation_alias="PGCONNECT_TIMEOUT")
+    primary_write_authorized: bool = Field(default=False, validation_alias="NOOSHARE_PRIMARY_WRITE_AUTHORIZED")
+    primary_write_confirmation: str = Field(default="", validation_alias="NOOSHARE_CONFIRM_PRIMARY_WRITE", repr=False)
+    dev_ddl_authorized: bool = Field(default=False, validation_alias="NOOSHARE_DEV_DDL_AUTHORIZED")
+    dev_ddl_confirmation: str = Field(default="", validation_alias="NOOSHARE_CONFIRM_DEV_DDL", repr=False)
+
+    @model_validator(mode="after")
+    def validate_database_target(self) -> "PostgresConfig":
+        if self.environment in DATABASE_BY_ENV:
+            expected = DATABASE_BY_ENV[self.environment]
+            if self.database and self.database != expected:
+                raise ValueError(f"NOOSHARE_ENV={self.environment!r} selects {expected!r}; database override is not allowed")
+            self.database = expected
+        elif self.environment == "test":
+            if not self.database.startswith(TEST_DATABASE_PREFIX):
+                raise ValueError(f"test environment requires an explicit {TEST_DATABASE_PREFIX!r} database")
+        if not self.database:
+            raise ValueError("PostgreSQL database target is not configured")
+        return self
+
+    @property
+    def primary_write_is_authorized(self) -> bool:
+        """Require both an authorization signal and an exact target confirmation."""
+        return (self.environment == "primary" and self.primary_write_authorized and self.primary_write_confirmation == PRIMARY_DATABASE)
+
+    @property
+    def dev_ddl_is_authorized(self) -> bool:
+        return (
+            self.environment == "dev"
+            and self.dev_ddl_authorized
+            and self.dev_ddl_confirmation == DEV_DATABASE
+        )
+
+    @property
+    def migration_write_is_authorized(self) -> bool:
+        if self.environment == "test":
+            return True
+        if self.environment == "dev":
+            return self.dev_ddl_is_authorized
+        return self.primary_write_is_authorized
 
     @property
     def dsn(self) -> str:
@@ -40,13 +86,7 @@ class PostgresConfig(BaseSettings):
 
     def psycopg_kwargs(self) -> dict[str, Any]:
         """返回可直接传给 psycopg.connect(**...) 的连接参数。"""
-        kwargs: dict[str, Any] = {
-            "host": self.host,
-            "port": self.port,
-            "user": self.user,
-            "password": self.password or None,
-            "dbname": self.database,
-        }
+        kwargs: dict[str, Any] = {"host": self.host, "port": self.port, "user": self.user, "password": self.password or None, "dbname": self.database}
         if self.connect_timeout > 0:
             kwargs["connect_timeout"] = self.connect_timeout
         return kwargs
@@ -66,15 +106,8 @@ class PostgresConfig(BaseSettings):
         )
 
     def safe_summary(self) -> dict[str, Any]:
-        """用于输出/日志的非敏感配置摘要（不包含主机、端口、用户或密码值）。"""
-        return {
-            "host_configured": bool(self.host),
-            "port_configured": 1 <= self.port <= 65535,
-            "user_configured": bool(self.user),
-            "database_configured": bool(self.database),
-            "password_configured": bool(self.password),
-        }
-
+        """用于输出/日志的非敏感配置摘要。"""
+        return {"environment": self.environment, "host_configured": bool(self.host), "port_configured": 1 <= self.port <= 65535, "user_configured": bool(self.user), "database_configured": bool(self.database), "password_configured": bool(self.password)}
 
 class RustFSConfig(BaseSettings):
     """RustFS (S3 兼容) 连接配置。"""

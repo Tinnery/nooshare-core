@@ -1,10 +1,11 @@
+from nooshare_core.config import EXPECTED_DATABASE
 from nooshare_core.warehouse.executor.inspect_pg_permissions import validate_identity
 
 
 def test_validate_identity_accepts_expected_database_and_login():
     validate_identity(
         {
-            "database": "nooshare",
+            "database": EXPECTED_DATABASE,
             "current_user": "nooshare",
             "session_user": "nooshare",
             "transaction_read_only": "on",
@@ -32,7 +33,7 @@ def test_validate_identity_rejects_wrong_login_role():
     try:
         validate_identity(
             {
-                "database": "nooshare",
+                "database": EXPECTED_DATABASE,
                 "current_user": "ci",
                 "session_user": "ci",
                 "transaction_read_only": "on",
@@ -48,7 +49,7 @@ def test_validate_identity_requires_read_only_transaction():
     try:
         validate_identity(
             {
-                "database": "nooshare",
+                "database": EXPECTED_DATABASE,
                 "current_user": "nooshare",
                 "session_user": "nooshare",
                 "transaction_read_only": "off",

@@ -16,6 +16,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from nooshare_core.config import PostgresConfig
 from nooshare_core.warehouse.migration import (
     HISTORY_SCRIPT_LOCATIONS,
     HISTORY_VERSION_TABLES,
@@ -57,21 +58,23 @@ def _create_compatible_balance_sheet(conn) -> None:
 
 
 def test_heads_and_history_are_available_without_database():
-    warehouse = MigrationManager(history="warehouse")
+    catalog_config = PostgresConfig(environment="test", database="nooshare_test_catalog")
+
+    warehouse = MigrationManager(catalog_config, history="warehouse")
     assert warehouse.heads() == ["0021_core_shape_parity"]
     history = warehouse.history()
     assert history[-1]["revision"] == "0021_core_shape_parity"
     assert history[0]["is_base"] is True
     assert history[-1]["is_head"] is True
 
-    finance = MigrationManager(history="finance")
+    finance = MigrationManager(catalog_config, history="finance")
     assert finance.heads() == ["0001_finance_schema"]
     finance_history = finance.history()
     assert [item["revision"] for item in finance_history] == ["0001_finance_schema"]
     assert finance_history[0]["is_base"] is True
     assert finance_history[0]["is_head"] is True
 
-    unified = UnifiedMigrationManager()
+    unified = UnifiedMigrationManager(catalog_config)
     assert unified.heads("warehouse") == ["0021_core_shape_parity"]
     assert unified.heads("finance") == ["0001_finance_schema"]
     assert HISTORY_VERSION_TABLES == {
@@ -370,7 +373,8 @@ def _run_alembic_cli(disposable_database, config_name: str, *args: str):
             "PGPORT": str(disposable_database.port),
             "PGUSER": disposable_database.user,
             "PGPASSWORD": disposable_database.password,
-            "PGDATABASE": disposable_database.database,
+            "NOOSHARE_ENV": "test",
+            "NOOSHARE_TEST_DATABASE": disposable_database.database,
             "PGCONNECT_TIMEOUT": str(disposable_database.connect_timeout),
         }
     )

@@ -18,6 +18,7 @@ from alembic.script import ScriptDirectory
 
 from nooshare_core.config import PostgresConfig, load_settings
 from nooshare_core.warehouse.database.engine import create_db_engine
+from nooshare_core.warehouse.database.exceptions import DatabaseConfigurationError
 
 MIGRATIONS_ROOT = Path(__file__).resolve().parent
 HISTORIES = ("warehouse", "finance")
@@ -137,10 +138,19 @@ class MigrationManager:
             "heads": self.heads(),
         }
 
+    def _require_migration_write_authorization(self) -> None:
+        if not self.postgres_config.migration_write_is_authorized:
+            raise DatabaseConfigurationError(
+                "Migrations require disposable test mode, or separate DDL authorization "
+                "and exact target confirmation for a shared database"
+            )
+
     def upgrade(self, revision: str = "head") -> None:
+        self._require_migration_write_authorization()
         command.upgrade(self.config, revision)
 
     def downgrade(self, revision: str = "base") -> None:
+        self._require_migration_write_authorization()
         command.downgrade(self.config, revision)
 
     def check(self) -> None:

@@ -10,8 +10,9 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 
+from nooshare_core.config import PostgresConfig
 from nooshare_core.warehouse.config import get_settings
 from nooshare_core.warehouse.schema import Base
 from nooshare_core.warehouse.schema.base import FINANCE_SCHEMA
@@ -23,12 +24,21 @@ if config.config_file_name is not None:
 postgres_config = config.attributes.get("postgres_config")
 if postgres_config is not None:
     url = str(postgres_config.sqlalchemy_url())
+    expected_database = postgres_config.database
 elif any(key.startswith("warehouse_pg_") for key in os.environ):
-    url = get_settings().database_url
+    # Warehouse-native invocation (e.g. `alembic` CLI driven by warehouse_pg_*
+    # environment variables): there is no core PostgresConfig here, so the
+    # NOOSHARE_ENV authorization gate does not apply, but the connected
+    # database is still verified against the explicitly requested target.
+    warehouse_settings = get_settings()
+    url = warehouse_settings.database_url
+    expected_database = warehouse_settings.warehouse_pg_database
 else:
     from nooshare_core.config import load_settings
 
-    url = str(load_settings().postgres.sqlalchemy_url())
+    postgres_config = load_settings().postgres
+    url = str(postgres_config.sqlalchemy_url())
+    expected_database = postgres_config.database
 config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
 target_metadata = Base.metadata
@@ -72,11 +82,29 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    if isinstance(postgres_config, PostgresConfig) and not postgres_config.migration_write_is_authorized:
+        raise RuntimeError(
+            "Migrations require disposable test mode, or separate DDL authorization "
+            "and exact target confirmation for a shared database"
+        )
+    connect_args = {}
+    if isinstance(postgres_config, PostgresConfig) and postgres_config.connect_timeout > 0:
+        connect_args["connect_timeout"] = postgres_config.connect_timeout
     engine = create_engine(
-        config.get_main_option("sqlalchemy.url"), poolclass=pool.NullPool
+        config.get_main_option("sqlalchemy.url"),
+        poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
     try:
         with engine.connect() as connection:
+            actual_database = connection.execute(text("SELECT current_database()")).scalar_one()
+            if actual_database != expected_database:
+                raise RuntimeError(
+                    "Connected database does not match the selected migration target"
+                )
+            # current_database() starts an implicit read transaction; close it
+            # before Alembic opens the migration transaction.
+            connection.rollback()
             _configure(connection=connection)
             with context.begin_transaction():
                 context.run_migrations()

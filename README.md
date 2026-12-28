@@ -132,8 +132,8 @@ cp .env.example .env
 
 主要环境变量：
 
-- PostgreSQL：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、
-  `PGCONNECT_TIMEOUT`（标准 libpq 名称）。
+- PostgreSQL 目标只由 `NOOSHARE_ENV` 选择：`dev` → `nooshare_dev`，`primary` → `nooshare`。不设置时启动失败；`PGDATABASE` 不参与目标选择。连接参数仍使用 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGCONNECT_TIMEOUT`。
+- 临时测试库使用 `NOOSHARE_ENV=test` 与显式 `NOOSHARE_TEST_DATABASE=nooshare_test_<unique>`，只允许短期 disposable 数据库。
 - RustFS：`RUSTFS_ENDPOINT`、`RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`、
   `RUSTFS_BUCKET`、`RUSTFS_REGION`、`RUSTFS_VERIFY_SSL`、
   `RUSTFS_CONNECT_TIMEOUT`、`RUSTFS_READ_TIMEOUT`。
@@ -175,6 +175,8 @@ simulation = backtest.run_portfolio(
 - `backtest.run_portfolio()` 才走唯一执行内核、账本与 `backtest.*` 事实持久化。
 
 ## 数据库 API 使用示例
+
+运行时先显式选择 `NOOSHARE_ENV=dev` 或 `NOOSHARE_ENV=primary`。主库默认拒绝 DML / DDL；只有在 Workenv 独立授权后，才同时设置 `NOOSHARE_PRIMARY_WRITE_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare`。开发库的持久化 DDL / Migration 同样需要 `NOOSHARE_DEV_DDL_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_DEV_DDL=nooshare_dev`；临时表除外。这些值只表达操作授权信号与目标确认，不替代真实授权流程。CI 与 Migration 生命周期测试只能使用 disposable 数据库，不能访问主库。
 
 `nooshare_core.warehouse.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
 不需要各自重复创建 Engine 或 Session。
@@ -251,11 +253,12 @@ Migration 范围与权威说明：
 - finance 历史 `0001_finance_schema` 会先校验已有表结构，不兼容时确定性失败且
   不做任何 DDL；兼容表通过 ownership ledger 记录为 adopt，downgrade 只删除由
   migration 创建的表并保留已 adopt 的表。
-- 不要在共享开发数据库或生产数据库上测试性执行 migration。先在可销毁的
-  测试数据库验证。
+- 不要在共享 `nooshare_dev` 或主库 `nooshare` 上测试性执行 migration。先在可销毁的
+  `nooshare_test_*` 数据库验证。开发库 Migration 需要独立 DDL 授权与目标确认；
+  主库 Migration 需要独立主库写授权与目标确认。
 
 ```bash
-# 使用统一 PG* 配置，直接通过 Alembic CLI
+# 显式选择目标环境后，通过 Alembic CLI 操作；生产级 DDL 仍需独立授权
 alembic -c alembic.ini current
 alembic -c alembic.ini heads
 alembic -c alembic.ini history
@@ -416,7 +419,8 @@ export PGHOST=127.0.0.1
 export PGPORT=<test-port>
 export PGUSER=<test-role-with-CREATEDB>
 export PGPASSWORD=<test-password>
-export PGDATABASE=nooshare
+export NOOSHARE_ENV=test
+export NOOSHARE_TEST_DATABASE=nooshare_test_example
 .venv/bin/pytest -q
 ```
 
