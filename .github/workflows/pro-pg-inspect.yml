@@ -47,8 +47,8 @@ jobs:
       - name: Build the existing stunnel client
         run: bash scripts/ci/build_stunnel.sh
 
-      - name: Install PostgreSQL driver
-        run: python -m pip install --quiet 'psycopg[binary]>=3.2,<4'
+      - name: Install project and PostgreSQL driver
+        run: python -m pip install --quiet .
 
       - name: Configure stunnel PSK
         env:

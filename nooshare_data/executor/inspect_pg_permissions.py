@@ -15,6 +15,8 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from nooshare_data.config import load_settings
+
 
 IDENTITY_SQL = """
 SELECT
@@ -209,18 +211,10 @@ def build_report(connection: psycopg.Connection) -> dict[str, Any]:
     }
 
 
-def postgres_connection_args() -> dict[str, Any]:
-    """Build an explicit password-authenticated connection using the Actions secret."""
-    password = os.getenv("PRO_PG_PASSWORD", "")
-    if not password:
-        raise ValueError("PRO_PG_PASSWORD_MISSING")
-    return {
-        "host": os.getenv("PGHOST", "127.0.0.1"),
-        "port": int(os.getenv("PGPORT", "15432")),
-        "user": os.getenv("PGUSER", EXPECTED_USER),
-        "dbname": os.getenv("PGDATABASE", EXPECTED_DATABASE),
-        "password": password,
-        "passfile": "/dev/null",
+def main() -> int:
+    pg = load_settings().postgres
+    connection_args = {
+        **pg.psycopg_kwargs(),
         "connect_timeout": 10,
         "application_name": "nooshare-data-permission-inspector",
         "options": (
@@ -231,10 +225,7 @@ def postgres_connection_args() -> dict[str, Any]:
         "row_factory": dict_row,
     }
 
-
-def main() -> int:
     try:
-        connection_args = postgres_connection_args()
         with psycopg.connect(**connection_args) as connection:
             connection.execute("SET TRANSACTION READ ONLY")
             report = build_report(connection)

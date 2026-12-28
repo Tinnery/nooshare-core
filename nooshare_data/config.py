@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,19 +31,33 @@ class StunnelConfig(BaseSettings):
 
 
 class PostgresConfig(BaseSettings):
-    """PostgreSQL 连接配置。"""
+    """PostgreSQL 连接配置。
 
-    model_config = SettingsConfigDict(env_prefix="PG_")
+    环境变量使用标准 libpq 名称（PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE），
+    与 psycopg 和 CI workflow 保持一致。
+    """
 
-    host: str = "localhost"
-    port: int = 5432
-    user: str = "nooshare"
-    password: str = ""
-    database: str = "nooshare"
+    model_config = SettingsConfigDict(env_prefix="")
+
+    host: str = Field(default="localhost", validation_alias="PGHOST")
+    port: int = Field(default=5432, validation_alias="PGPORT")
+    user: str = Field(default="nooshare", validation_alias="PGUSER")
+    password: str = Field(default="", validation_alias="PGPASSWORD")
+    database: str = Field(default="nooshare", validation_alias="PGDATABASE")
 
     @property
     def dsn(self) -> str:
         return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
+
+    def psycopg_kwargs(self) -> dict[str, Any]:
+        """返回可直接传给 psycopg.connect(**...) 的连接参数。"""
+        return {
+            "host": self.host,
+            "port": self.port,
+            "user": self.user,
+            "password": self.password or None,
+            "dbname": self.database,
+        }
 
 
 class RustFSConfig(BaseSettings):
