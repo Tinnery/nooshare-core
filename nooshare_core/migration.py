@@ -11,6 +11,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
 from nooshare_core.config import PostgresConfig, load_settings
+from nooshare_core.database.exceptions import DatabaseConfigurationError
 from nooshare_core.database.engine import create_db_engine
 
 DEFAULT_SCRIPT_LOCATION = Path(__file__).resolve().parent / "migrations"
@@ -99,10 +100,22 @@ class MigrationManager:
             "heads": self.heads(),
         }
 
+    def _require_migration_write_authorization(self) -> None:
+        if (
+            self.postgres_config.environment == "primary"
+            and not self.postgres_config.primary_write_is_authorized
+        ):
+            raise DatabaseConfigurationError(
+                "Primary migrations require separate authorization and "
+                "NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
+            )
+
     def upgrade(self, revision: str = "head") -> None:
+        self._require_migration_write_authorization()
         command.upgrade(self.config, revision)
 
     def downgrade(self, revision: str = "base") -> None:
+        self._require_migration_write_authorization()
         command.downgrade(self.config, revision)
 
     def check(self) -> None:
