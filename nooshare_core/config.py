@@ -15,7 +15,8 @@ DEV_DATABASE = "nooshare_dev"
 PRIMARY_DATABASE = "nooshare"
 DATABASE_BY_ENV = {"dev": DEV_DATABASE, "primary": PRIMARY_DATABASE}
 TEST_DATABASE_PREFIX = "nooshare_test_"
-EXPECTED_DATABASE = PRIMARY_DATABASE
+EXPECTED_DATABASE = DEV_DATABASE
+"""The GitHub Actions executor is restricted to the development database."""
 """Legacy name for the unique primary database; runtime selection uses NOOSHARE_ENV."""
 
 EXPECTED_USER = "nooshare"
