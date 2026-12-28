@@ -94,4 +94,11 @@ jobs:
           PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           EXPECTED_PG_USER: nooshare
           EXPECTED_PG_DATABASE: nooshare
-        run: python scripts/ci/inspect_pg_permissions.py
+        run: python -m nooshare_data.executor.inspect_pg_permissions
+
+      - name: Stop stunnel
+        if: always()
+        run: |
+          if [ -s /tmp/stunnel-ci.pid ]; then
+            sudo kill "$(cat /tmp/stunnel-ci.pid)" || true
+          fi
