@@ -46,7 +46,26 @@ def _admin_url(dbname: str) -> str:
     user = os.environ.get("WAREHOUSE_TEST_PG_USER", "travis")
     host = os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1")
     port = os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432")
-    return f"postgresql://{user}@{host}:{port}/{dbname}"
+    password = os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", "")
+    auth = f"{user}:{password}" if password else user
+    return f"postgresql://{auth}@{host}:{port}/{dbname}"
+
+
+def _warehouse_pg_env(dbname: str) -> dict[str, str]:
+    """Bridge WAREHOUSE_TEST_PG_* to the warehouse_pg_* env the alembic subprocess reads.
+
+    Without this the subprocess falls back to the warehouse config defaults
+    (travis@127.0.0.1:5432) and connects to the wrong server/role. The defaults
+    here match those, so a local run without WAREHOUSE_TEST_PG_* is unchanged.
+    """
+    return {
+        **os.environ,
+        "warehouse_pg_database": dbname,
+        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
+        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+    }
 
 
 def _pg_available() -> bool:
@@ -61,7 +80,7 @@ pytestmark = pytest.mark.skipif(not _pg_available(), reason="PostgreSQL not reac
 
 
 def _alembic(dbname: str, *args: str) -> None:
-    env = {**os.environ, "warehouse_pg_database": dbname}
+    env = _warehouse_pg_env(dbname)
     subprocess.run(
         [sys.executable, "-m", "alembic", *args],
         cwd=REPO_ROOT,

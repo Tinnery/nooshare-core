@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 不依赖外部服务的完整门禁：
+  # uv sync -> Ruff -> import 契约 -> 架构守卫 + 单元/mock 测试 -> Wheel 构建。
+  # integration_local 测试在没有 NOOSHARE_RUN_LOCAL_DB_TESTS=1 时跳过而不是触碰数据库。
+  checks:
+    name: Lint / Architecture / Tests / Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --extra dev
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Import contracts (strategy -> backtest -> warehouse)
+        run: uv run lint-imports
+
+      - name: Pytest (unit + mock, architecture guards)
+        run: uv run pytest -q
+
+      - name: Build wheel
+        run: uv build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nooshare-core-wheel
+          path: dist/*.whl
+
+  # 需要独立 PostgreSQL 的集成测试：服务容器提供一次性实例，
+  # 每个测试在 nooshare_test_* / nooshare_ci_chain_* 可销毁数据库中运行，
+  # 不接触任何共享或生产数据库。
+  integration-postgres:
+    name: Integration (disposable PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --extra dev
+
+      # 执行器身份测试要求非超级用户角色 nooshare 拥有 nooshare_dev；
+      # 可销毁数据库测试要求该角色具备 CREATEDB。
+      - name: Provision nooshare role and dev database
+        run: |
+          psql "postgresql://postgres:postgres@localhost:5432/postgres" <<'SQL'
+          CREATE ROLE nooshare LOGIN PASSWORD 'nooshare' CREATEDB;
+          CREATE DATABASE nooshare_dev OWNER nooshare;
+          SQL
+
+      - name: Pytest (full suite against disposable databases)
+        env:
+          NOOSHARE_RUN_LOCAL_DB_TESTS: '1'
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: nooshare
+          PGPASSWORD: nooshare
+          NOOSHARE_ENV: test
+          NOOSHARE_TEST_DATABASE: nooshare_test_example
+          WAREHOUSE_TEST_PG_HOST: localhost
+          WAREHOUSE_TEST_PG_PORT: '5432'
+          WAREHOUSE_TEST_PG_USER: nooshare
+          WAREHOUSE_TEST_PG_PASSWORD: nooshare
+        run: uv run pytest -q

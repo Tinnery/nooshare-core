@@ -12,7 +12,7 @@ All arms are fitted and scored on the identical complete-case sample.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 
 import numpy as np
 import pandas as pd
