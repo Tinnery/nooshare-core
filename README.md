@@ -92,8 +92,8 @@ cp .env.example .env
 
 主要环境变量：
 
-- PostgreSQL：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、
-  `PGCONNECT_TIMEOUT`（标准 libpq 名称）。
+- PostgreSQL 目标只由 `NOOSHARE_ENV` 选择：`dev` → `nooshare_dev`，`primary` → `nooshare`。不设置时启动失败；`PGDATABASE` 不参与目标选择。连接参数仍使用 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGCONNECT_TIMEOUT`。
+- 临时测试库使用 `NOOSHARE_ENV=test` 与显式 `NOOSHARE_TEST_DATABASE=nooshare_test_<unique>`，只允许短期 disposable 数据库。
 - stunnel：`STUNNEL_HOST`、`STUNNEL_PORT`、`STUNNEL_PSK_IDENTITY`、
   `STUNNEL_PSK_KEY`、`STUNNEL_PG_SNI`、`STUNNEL_LOCAL_PG_PORT`、
   `STUNNEL_BINARY`、`STUNNEL_RUNTIME_DIR`、`STUNNEL_STARTUP_TIMEOUT`、
@@ -110,6 +110,9 @@ nooshare config check --json
 ```
 
 ## 数据库 API 使用示例
+
+运行时先显式选择 `NOOSHARE_ENV=dev` 或 `NOOSHARE_ENV=primary`。主库默认拒绝 DML / DDL；只有在 Workenv 独立授权后，才同时设置 `NOOSHARE_PRIMARY_WRITE_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare`。这两个值只表达操作授权信号与目标确认，不替代真实授权流程。CI 与 Migration 生命周期测试只能使用 disposable 数据库，不能访问主库。
+
 
 `nooshare_core.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
 不需要各自重复创建 Engine 或 Session。
@@ -182,11 +185,11 @@ Migration 范围与权威说明：
   `balance_sheet`、`income_statement`、`cash_flow`、`quarterly_report`，
   包含主键、列默认值（`now()`）和表 / 列注释；downgrade 只删除这四张表，
   不会删除 schema 或其他业务对象。
-- 不要在共享开发数据库或生产数据库上测试性执行 migration。先在可销毁的
-  测试数据库验证。
+- 不要在共享 `nooshare_dev` 或主库 `nooshare` 上测试性执行 migration。先在可销毁的
+  `nooshare_test_*` 数据库验证。主库 Migration 需要独立授权与目标确认。
 
 ```bash
-# 使用统一 PG* 配置，直接通过 Alembic CLI
+# 显式选择目标环境后，通过 Alembic CLI 操作；生产级 DDL 仍需独立授权
 alembic -c alembic.ini current
 alembic -c alembic.ini heads
 alembic -c alembic.ini history
@@ -369,7 +372,8 @@ export PGHOST=127.0.0.1
 export PGPORT=<test-port>
 export PGUSER=<test-role-with-CREATEDB>
 export PGPASSWORD=<test-password>
-export PGDATABASE=nooshare
+export NOOSHARE_ENV=test
+export NOOSHARE_TEST_DATABASE=nooshare_test_example
 .venv/bin/pytest -q
 ```
 
