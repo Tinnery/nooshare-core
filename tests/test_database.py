@@ -131,6 +131,7 @@ def test_query_errors_and_inspect(disposable_database):
 
 def test_connection_failure_is_sanitized():
     config = PostgresConfig(
+        environment="primary",
         host="127.0.0.1",
         port=1,
         user="nooshare",
