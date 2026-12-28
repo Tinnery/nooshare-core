@@ -62,7 +62,7 @@ jobs:
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
-          PGDATABASE: nooshare
+          NOOSHARE_ENV: primary
           EXPECTED_PG_USER: nooshare
           EXPECTED_PG_DATABASE: nooshare
         run: python -m nooshare_core.warehouse.executor.inspect_pg_permissions
