@@ -131,11 +131,12 @@ def test_query_errors_and_inspect(disposable_database):
 
 def test_connection_failure_is_sanitized():
     config = PostgresConfig(
+        environment="dev",
         host="127.0.0.1",
         port=1,
         user="nooshare",
         password="super-secret-password-value",
-        database="nooshare",
+        database="nooshare_dev",
         connect_timeout=1,
     )
     with Database(config) as db:
