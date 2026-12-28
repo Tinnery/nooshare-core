@@ -39,6 +39,9 @@ def test_write_policy_accepts_dml(statement):
         ("TRUNCATE t", "write", "WRITE_MODE_REQUIRES_INSERT_UPDATE_DELETE"),
         ("UPDATE t SET x = 1", "write", "UPDATE_DELETE_REQUIRE_WHERE"),
         ("DELETE FROM t", "write", "UPDATE_DELETE_REQUIRE_WHERE"),
+        ("SELECT nextval('public.test_seq')", "read", "READ_SIDE_EFFECT_FUNCTION_NOT_ALLOWED"),
+        ("SELECT setval('public.test_seq', 5)", "read", "READ_SIDE_EFFECT_FUNCTION_NOT_ALLOWED"),
+        ("SELECT pg_notify('channel', 'payload')", "read", "READ_SIDE_EFFECT_FUNCTION_NOT_ALLOWED"),
         (
             "WITH removed AS (DELETE FROM t WHERE id = 1 RETURNING id) "
             "SELECT id FROM removed",
