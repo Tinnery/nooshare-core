@@ -130,7 +130,7 @@ def execute_request(
 
         cursor.execute("SET LOCAL statement_timeout = '15s'")
         cursor.execute("SET LOCAL lock_timeout = '5s'")
-        cursor.execute(request["sql"])
+        cursor.execute(request["sql"], prepare=True)
 
         columns = [item.name for item in cursor.description] if cursor.description else []
         rows = cursor.fetchmany(MAX_RESULT_ROWS + 1) if columns else []
