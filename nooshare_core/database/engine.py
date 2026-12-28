@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+import re
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, event, inspect as sqlalchemy_inspect
@@ -21,6 +22,54 @@ from .query import QueryResult, execute_read, execute_write, validate_read_sql
 from .session import create_session_factory, session_scope
 from .transaction import readonly_transaction, transaction_scope
 
+
+
+def _requires_persistent_ddl(statement: str) -> bool:
+    """Detect persistent DDL and procedural commands across a SQL batch."""
+    # Strip ordinary SQL comments before examining statement boundaries.
+    cleaned = re.sub(r"/\\*.*?\\*/", " ", statement, flags=re.DOTALL)
+    cleaned = re.sub(r"--[^\\r\\n]*", " ", cleaned)
+
+    ddl_keywords = {
+        "create", "alter", "drop", "truncate", "comment", "grant", "revoke",
+        "do", "call", "execute", "reindex", "vacuum", "cluster",
+    }
+    for raw_statement in cleaned.split(";"):
+        candidate = raw_statement.strip()
+        if not candidate:
+            continue
+        match = re.match(r"([a-z]+)\\b", candidate, flags=re.IGNORECASE)
+        if match is None:
+            # Unknown statement forms fail closed when persistent DDL is not authorised.
+            return True
+        keyword = match.group(1).casefold()
+        if keyword not in ddl_keywords:
+            if keyword == "set" and re.match(
+                r"set\\s+(?:(?:session|local)\\s+)?(?:role|session\\s+authorization)\\b",
+                candidate,
+                flags=re.IGNORECASE,
+            ):
+                return True
+            if keyword == "reset" and re.match(
+                r"reset\\s+(?:role|session\\s+authorization)\\b",
+                candidate,
+                flags=re.IGNORECASE,
+            ):
+                return True
+            continue
+
+        if keyword == "create" and re.match(
+            r"create\\s+(?:temp|temporary)\\b", candidate, flags=re.IGNORECASE
+        ):
+            continue
+        if keyword == "drop" and re.match(
+            r"drop\\s+table\\s+(?:if\\s+exists\\s+)?pg_temp\\.",
+            candidate,
+            flags=re.IGNORECASE,
+        ):
+            continue
+        return True
+    return False
 
 
 def _install_database_guards(engine: Engine, postgres: PostgresConfig) -> None:
@@ -56,21 +105,15 @@ def _install_database_guards(engine: Engine, postgres: PostgresConfig) -> None:
                     "and exact target confirmation"
                 ) from exc
 
-        if postgres.environment == "dev" and not postgres.dev_ddl_is_authorized:
-            tokens = normalized.split()
-            is_ddl = bool(tokens) and tokens[0] in {
-                "create", "alter", "drop", "truncate", "comment", "grant", "revoke"
-            }
-            is_temporary_create = (
-                len(tokens) > 1 and tokens[0] == "create"
-                and tokens[1] in {"temp", "temporary"}
+        if (
+            postgres.environment == "dev"
+            and not postgres.dev_ddl_is_authorized
+            and _requires_persistent_ddl(statement)
+        ):
+            raise DatabaseConfigurationError(
+                "Persistent DDL on the development database requires separate "
+                "DDL authorization and exact target confirmation"
             )
-            is_temporary_cleanup = tokens[0] == "drop" and "_temp_" in normalized
-            if is_ddl and not is_temporary_create and not is_temporary_cleanup:
-                raise DatabaseConfigurationError(
-                    "Persistent DDL on the development database requires separate "
-                    "DDL authorization and exact target confirmation"
-                )
 
 
 def create_db_engine(
