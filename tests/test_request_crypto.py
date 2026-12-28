@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from nooshare_data.executor.request_crypto import (
     ISSUE_SCHEMA,
     RequestCryptoError,
+    build_issue_body,
     decrypt_request,
     decrypt_result,
     encrypt_request,
