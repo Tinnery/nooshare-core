@@ -22,16 +22,16 @@ def local_db_tests_enabled() -> bool:
     return os.getenv("NOOSHARE_RUN_LOCAL_DB_TESTS") == "1"
 
 
-def admin_config() -> PostgresConfig:
-    """Connection used only to create/drop disposable prefixed test databases."""
-    return PostgresConfig(
-        host=os.getenv("PGHOST", "127.0.0.1"),
-        port=int(os.getenv("PGPORT", "5432")),
-        user=os.getenv("PGUSER", "nooshare"),
-        password=os.getenv("PGPASSWORD", ""),
-        database=os.getenv("NOOSHARE_TEST_ADMIN_DATABASE", "postgres"),
-        connect_timeout=10,
-    )
+def admin_config() -> dict:
+    """Administrative connection used only to create/drop disposable test databases."""
+    return {
+        "host": os.getenv("PGHOST", "127.0.0.1"),
+        "port": int(os.getenv("PGPORT", "5432")),
+        "user": os.getenv("PGUSER", "nooshare"),
+        "password": os.getenv("PGPASSWORD", "") or None,
+        "dbname": os.getenv("NOOSHARE_TEST_ADMIN_DATABASE", "postgres"),
+        "connect_timeout": 10,
+    }
 
 
 @contextmanager
@@ -39,13 +39,14 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
     database_name = f"{prefix}{uuid.uuid4().hex[:12]}"
     assert database_name.startswith("nooshare_test_")
     admin = admin_config()
-    with psycopg.connect(**admin.psycopg_kwargs(), autocommit=True) as admin_conn:
+    with psycopg.connect(**admin, autocommit=True) as admin_conn:
         admin_conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name)))
     test_config = PostgresConfig(
-        host=admin.host,
-        port=admin.port,
-        user=admin.user,
-        password=admin.password,
+        environment="test",
+        host=admin["host"],
+        port=admin["port"],
+        user=admin["user"],
+        password=admin["password"] or "",
         database=database_name,
         connect_timeout=10,
     )
@@ -57,7 +58,7 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
                 raise RuntimeError("Disposable database identity check failed")
         yield test_config
     finally:
-        with psycopg.connect(**admin.psycopg_kwargs(), autocommit=True) as admin_conn:
+        with psycopg.connect(**admin, autocommit=True) as admin_conn:
             admin_conn.execute(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = %s AND pid <> pg_backend_pid()",
@@ -83,11 +84,11 @@ def stunnel_config():
 def pg_config():
     """从环境变量加载 PG 连接配置（CI 通过 PGPASSWORD 等注入）。"""
     return PostgresConfig(
+        environment=os.environ["NOOSHARE_ENV"],
         host=os.getenv("PGHOST", "localhost"),
         port=int(os.getenv("PGPORT", "5432")),
         user=os.getenv("PGUSER", "nooshare"),
         password=os.getenv("PGPASSWORD", ""),
-        database=os.getenv("PGDATABASE", "nooshare"),
     )
 
 
