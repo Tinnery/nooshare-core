@@ -11,6 +11,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from nooshare_core.config import PostgresConfig
 from nooshare_core.migration import DEFAULT_SCRIPT_LOCATION, MigrationManager
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.integration_local
 
 
 def test_heads_and_history_are_available_without_database():
-    manager = MigrationManager()
+    manager = MigrationManager(PostgresConfig(environment="test", database="nooshare_test_catalog"))
     assert manager.heads() == ["0001_finance_schema"]
     history = manager.history()
     assert [item["revision"] for item in history] == ["0001_finance_schema"]
@@ -171,7 +172,8 @@ def test_root_alembic_ini_works_through_alembic_cli(disposable_database):
             "PGPORT": str(disposable_database.port),
             "PGUSER": disposable_database.user,
             "PGPASSWORD": disposable_database.password,
-            "PGDATABASE": disposable_database.database,
+            "NOOSHARE_ENV": "test",
+            "NOOSHARE_TEST_DATABASE": disposable_database.database,
             "PGCONNECT_TIMEOUT": str(disposable_database.connect_timeout),
         }
     )
