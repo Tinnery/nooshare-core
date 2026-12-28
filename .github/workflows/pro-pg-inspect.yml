@@ -1,4 +1,4 @@
-name: Pro PostgreSQL Permission Inspection
+name: Development PostgreSQL Permission Inspection
 
 on:
   workflow_dispatch:
@@ -62,9 +62,9 @@ jobs:
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
-          PGDATABASE: nooshare
+          NOOSHARE_ENV: dev
           EXPECTED_PG_USER: nooshare
-          EXPECTED_PG_DATABASE: nooshare
+          EXPECTED_PG_DATABASE: nooshare_dev
         run: python -m nooshare_core.executor.inspect_pg_permissions
 
       - name: Classify stunnel diagnostics
