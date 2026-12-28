@@ -9,6 +9,9 @@ import pytest
 # Unit tests import configuration without relying on a host-level default.
 # Database lifecycle tests construct an explicit nooshare_test_* target below.
 os.environ.setdefault("NOOSHARE_ENV", "dev")
+os.environ.setdefault("PGHOST", "localhost")
+os.environ.setdefault("PGPORT", "5432")
+os.environ.setdefault("PGUSER", "postgres")
 
 from nooshare_core.config import PostgresConfig
 from nooshare_core.warehouse.database import create_db_engine
