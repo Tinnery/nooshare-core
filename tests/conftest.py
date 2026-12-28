@@ -95,7 +95,9 @@ def setup_schemas(disposable_database):
 
     database = disposable_database
     engine = create_engine(database.sqlalchemy_url())
-    schema_names = ["market", "ju", "tong", "backtest", "strategy_lab", "finance"]
+    schema_names = sorted(
+        {table.schema for table in Base.metadata.tables.values() if table.schema}
+    )
     with engine.connect() as conn:
         for schema in schema_names:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))

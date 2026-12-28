@@ -30,6 +30,21 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from nooshare_core.warehouse.repositories.backtest import read_queries as queries
+from nooshare_core.warehouse.repositories.backtest.read_queries import (
+    ALLOCATION_COLUMNS,
+    CASH_COLUMNS,
+    DEVIATION_COLUMNS,
+    EQUITY_COLUMNS,
+    EVALUATION_SUMMARY_COLUMNS,
+    EXIT_EVENT_COLUMNS,
+    FILL_COLUMNS,
+    ORDER_COLUMNS,
+    POSITION_COLUMNS,
+    RUN_DETAIL_COLUMNS,
+    RUN_SUMMARY_COLUMNS,
+    TRADE_COLUMNS,
+    VALIDATION_COLUMNS,
+)
 
 if TYPE_CHECKING:  # imported lazily at runtime to keep this module import-light
     from nooshare_core.backtest.historical_runtime.evidence_bundle import EvidenceItem
@@ -451,9 +466,22 @@ def list_forward_returns(
     return Page(items=items, limit=limit, offset=offset, returned=len(items))
 
 __all__ = [
+    "ALLOCATION_COLUMNS",
+    "CASH_COLUMNS",
     "DEFAULT_PAGE_SIZE",
+    "DEVIATION_COLUMNS",
+    "EQUITY_COLUMNS",
+    "EVALUATION_SUMMARY_COLUMNS",
+    "EXIT_EVENT_COLUMNS",
+    "FILL_COLUMNS",
     "MAX_PAGE_SIZE",
+    "ORDER_COLUMNS",
+    "POSITION_COLUMNS",
     "Page",
+    "RUN_DETAIL_COLUMNS",
+    "RUN_SUMMARY_COLUMNS",
+    "TRADE_COLUMNS",
+    "VALIDATION_COLUMNS",
     "count_execution_facts",
     "get_backtest_run",
     "get_run_manifest",

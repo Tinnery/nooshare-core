@@ -18,21 +18,23 @@ log = logging.getLogger(__name__)
 @contextmanager
 def get_connection():
     """PostgreSQL connection context manager."""
-    pg_env_set = any(
-        os.getenv(key) is not None
-        for key in ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE")
-    )
     database_url = os.getenv("DATABASE_URL")
-    if database_url and not pg_env_set:
+    if database_url:
         conn = psycopg2.connect(database_url)
     else:
+        host = os.getenv("PG_HOST") or os.getenv("PGHOST") or "127.0.0.1"
+        port = int(os.getenv("PG_PORT") or os.getenv("PGPORT") or "5432")
+        user = os.getenv("PG_USER") or os.getenv("PGUSER") or "travis"
+        password = os.getenv("PG_PASSWORD") or os.getenv("PGPASSWORD") or ""
+        dbname = os.getenv("PG_DATABASE") or os.getenv("PGDATABASE") or "nooshare_dev"
+        sslmode = os.getenv("PG_SSLMODE", "prefer")
         conn = psycopg2.connect(
-            host=os.getenv("PG_HOST", "127.0.0.1"),
-            port=int(os.getenv("PG_PORT", "5432")),
-            user=os.getenv("PG_USER", "travis"),
-            password=os.getenv("PG_PASSWORD", ""),
-            dbname=os.getenv("PG_DATABASE", "nooshare_dev"),
-            sslmode=os.getenv("PG_SSLMODE", "prefer"),
+            host=host,
+            port=port,
+            user=user,
+            password=password,
+            dbname=dbname,
+            sslmode=sslmode,
         )
     try:
         yield conn

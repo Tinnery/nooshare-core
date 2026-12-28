@@ -183,7 +183,8 @@ def test_db_check_and_inspect(disposable_database, monkeypatch, capsys):
     payload = json.loads(out)
     assert payload["ok"] is True
     assert payload["target"]["database_configured"] is True
-    assert disposable_database.password not in out
+    if disposable_database.password:
+        assert disposable_database.password not in out
     assert disposable_database.host not in out
     assert str(disposable_database.port) not in out
 
