@@ -79,8 +79,13 @@ class PostgresConfig(BaseSettings):
                 raise ValueError(f"NOOSHARE_ENV={self.environment!r} selects {expected!r}; database override is not allowed")
             self.database = expected
         elif self.environment == "test":
-            if not self.database.startswith(TEST_DATABASE_PREFIX):
-                raise ValueError(f"test environment requires an explicit {TEST_DATABASE_PREFIX!r} database")
+            if (
+                not self.database.startswith(TEST_DATABASE_PREFIX)
+                or len(self.database) == len(TEST_DATABASE_PREFIX)
+            ):
+                raise ValueError(
+                    f"test environment requires an explicit {TEST_DATABASE_PREFIX!r} database"
+                )
         if not self.database:
             raise ValueError("PostgreSQL database target is not configured")
         return self
