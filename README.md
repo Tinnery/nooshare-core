@@ -1,65 +1,104 @@
 # nooshare-core
 
-NooShare 核心基础设施包：统一配置、通用 PostgreSQL 访问层、Alembic
-migrations、参考数据管理与完整性校验、CLI、stunnel 隧道管理以及 RustFS
-对象存储访问。同时保留仓库已有的 Pro PostgreSQL 加密执行器。
+NooShare 核心平台 Python 包：统一配置、Warehouse 数据库访问与 Alembic
+migrations、Strategy Provider、Backtest Host、参考数据管理与完整性校验、
+CLI、参考数据、RustFS 对象存储访问以及 Pro PostgreSQL 执行器。CI 专用的
+stunnel 逻辑自包含在 `scripts/ci/pro_tunnel.py`，不进入公开 Python API。
+
+模块依赖方向：`strategy -> backtest -> warehouse`（Strategy 可调用 Backtest
+公开 Runtime/Plugin Contract，也可经 Warehouse repository 持久化）；Backtest
+不反向依赖 Strategy。Strategy 与 Backtest 内不包含 PostgreSQL 连接、SQL 或
+ORM 定义。
 
 ## 职责与已实现能力
 
 - **统一配置**：`nooshare_core/config.py` 从环境变量 / `.env` 读取
-  PostgreSQL、stunnel 和 RustFS 配置，凭据字段不会出现在 `repr` 或 CLI 输出中。
-- **数据库访问 API**：`nooshare_core.database` 提供 Engine 生命周期、连接 /
+  PostgreSQL 和 RustFS 配置，凭据字段不会出现在 `repr` 或 CLI 输出中。
+- **数据库访问 API**：`nooshare_core.warehouse.database` 提供 Engine 生命周期、连接 /
   Session / 事务上下文、参数化只读查询与写操作、结果封装、健康检查、元数据
   检查以及统一异常类型。
-- **Alembic migrations**：`alembic.ini` 与
-  `nooshare_core/migrations/` 组成可运行的迁移链。本仓迁移 ledger 只管理
-  **`finance` schema**（`balance_sheet`、`income_statement`、`cash_flow`、
-  `quarterly_report`），其余 ORM 模型（market / ju / tong / backtest /
-  strategy_lab）是 nooshare-warehouse DDL 权威的只读契约镜像，不在此重复建表。
+- **Alembic migrations**：保留两条独立历史与 ledger：
+  `alembic.ini` -> `warehouse_history/`（`public.warehouse_alembic_version`，管理
+  market / tong / ju / strategy_lab / backtest），以及
+  `alembic-finance.ini` -> `finance_history/`
+  （`public.nooshare_core_alembic_version`，只管理 finance）。ORM 模型统一位于
+  `nooshare_core/warehouse/schema/`；`UnifiedMigrationManager` 统一驱动两条历史。
 - **参考数据**：`nooshare_core/reference/` 提供 manifest 登记、来源 / 版本 /
   发布日期 / 许可校验、SHA-256 与字节数完整性校验、raw / normalized / generated
   类型区分、加载 API 和校验 API。已落地真实资产（World Bank Country API
   快照，CC BY 4.0，详见下文）。
-- **CLI**：安装后可运行 `nooshare`，覆盖配置检查、数据库检查 / 巡检、参考数据
-  列表 / 校验、隧道启动 / 停止 / 状态、RustFS 检查 / bucket 列表、Alembic
-  migration 命令。
-- **隧道管理**：`nooshare_core.tunnel` 抽象了 stunnel 进程配置生成、启动、
-  重复启动保护、端口就绪检查、异常退出检测、停止清理和状态查询；CI workflow
-  通过 `scripts/ci/pro_tunnel.py` 复用该模块。
+- **CLI**：安装后可运行 `nooshare`、`nooshare-warehouse`、`strategy` 与
+  `backtest`。`nooshare` 覆盖配置检查、数据库检查 / 巡检、参考数据列表 /
+  校验、RustFS 检查 / bucket 列表、Alembic migration 命令（支持
+  `--history warehouse|finance|all`）；其余入口分别提供 Warehouse、Strategy 与
+  Backtest 操作。
+- **CI 专用隧道脚本**：`scripts/ci/pro_tunnel.py` 自包含（仅标准库）实现
+  stunnel 配置生成、启动、重复启动保护、端口就绪检查、异常退出检测、停止清理
+  和状态查询；公开包中不再提供 `nooshare_core.tunnel` 模块、CLI 或 API。
 - **RustFS 集成**：`nooshare_core.storage.RustFSClient` 使用兼容 S3 的 boto3
   客户端，支持 Client 注入和生命周期管理、bucket 健康检查 / 列表、对象上传 /
   下载（字节和文件）、元数据查询、存在性检查、对象列表以及 SHA-256 完整性校验。
 - **Pro PostgreSQL 执行器**：保留原有 owner 触发的加密请求执行能力（见文末）。
+- **Warehouse**：`nooshare_core.warehouse` 拥有全部数据库连接管理、ORM schema、
+  Alembic 迁移链、只读 HTTP API、repository（strategy/backtest/market/indicators）
+  与数据库执行器；所有 SQL 写入/读取集中在该模块。
+- **Strategy（Provider）**：`nooshare_core.strategy` 保留 Thesis、GenerateSignalRun、
+  Universe Dataset、Experiment/Variant、ResearchPlan、信号验证与发布契约；
+  对外提供 `strategy.generate_signals(...)` 与 `strategy` CLI。
+- **Backtest（Host）**：`nooshare_core.backtest` 保留 Plugin Contract
+  （`contracts/`）、Historical Runtime、Signal Evaluation、Canonical Execution
+  Kernel、会计账本与结果校验；对外提供 `backtest.evaluate_signals(...)`、
+  `backtest.run_portfolio(...)` 与 `backtest` CLI。
+- **核心基础设施**：`nooshare_core.reference`、`storage`、`config`、`cli`
+  提供参考数据、RustFS 与基础配置能力。
 
 ## 项目结构
 
 ```text
 nooshare-core/
-├── alembic.ini                    # Alembic 根配置（不存放数据库 URL/密码）
-├── pyproject.toml                 # 依赖、console script: nooshare、测试 markers
+├── alembic.ini                    # warehouse 历史 Alembic 配置
+├── alembic-finance.ini            # finance 历史 Alembic 配置
+├── pyproject.toml                 # 依赖、console scripts、测试 markers
 ├── nooshare_core/
-│   ├── config.py                  # 统一配置
-│   ├── cli.py                     # CLI 命令入口
-│   ├── migration.py               # Alembic 编程接口与 MigrationManager
-│   ├── database/                  # 通用 PostgreSQL 访问层
-│   ├── migrations/
-│   │   ├── env.py
-│   │   ├── script.py.mako
-│   │   └── versions/20261228_0001_finance_schema.py
-│   ├── reference/
-│   │   ├── manifest.json
-│   │   ├── datasets/raw/worldbank_countries_2026-12-28.json
-│   │   ├── datasets/normalized/worldbank_countries_2026-12-28.csv
-│   │   ├── schemas/manifest.schema.json
-│   │   └── models.py / registry.py / exceptions.py
-│   ├── tunnel/                    # stunnel 配置、进程与生命周期管理
+│   ├── config.py                  # 平台统一配置
+│   ├── cli.py                     # nooshare CLI 入口
+│   ├── reference/                 # 静态参考数据资产与完整性校验
 │   ├── storage/                   # RustFS / S3 客户端
-│   ├── executor/                  # Pro PostgreSQL 加密执行器（原有能力）
-│   └── schema/                    # SQLAlchemy ORM 模型（本仓迁移仅含 finance）
-├── scripts/ci/
-│   ├── build_stunnel.sh
-│   └── pro_tunnel.py              # CI 适配器，复用 nooshare_core.tunnel
-└── tests/                         # unit / mock integration / local integration
+│   ├── warehouse/
+│   │   ├── config.py / cli.py     # Warehouse 配置与 CLI
+│   │   ├── api/                   # 只读 FastAPI API
+│   │   ├── database/              # Engine / Session / Transaction / legacy adapter
+│   │   ├── schema/                # 唯一全域名 SQLAlchemy ORM（统一 Base）
+│   │   ├── migrations/            # warehouse_history + finance_history + 统一 manager
+│   │   ├── executor/              # Pro PostgreSQL 执行器与权限检查
+│   │   ├── migration.py           # MigrationManager / UnifiedMigrationManager facade
+│   │   └── repositories/
+│   │       ├── market/            # market.* 只读事实与数据访问
+│   │       ├── indicators/        # indicators.* Feature Reader
+│   │       ├── strategy/          # strategy_lab.* 持久化、Universe/Experiment/Signal 查询
+│   │       └── backtest/          # backtest.* 持久化、读取与事实摘要
+│   ├── backtest/
+│   │   ├── contracts/             # Plugin Contract、Signal Dataset、领域 DTO/Protocol
+│   │   ├── historical_runtime/    # 时钟、As-of Context、Runtime API、证据与执行适配
+│   │   ├── domain/ accounting/ execution/
+│   │   ├── tasks/                 # evaluate / portfolio backtest / replay / verify
+│   │   ├── api/                   # 结果 API 与统一业务入口
+│   │   └── cli.py
+│   └── strategy/
+│       ├── theses/                # Thesis 实现与参数
+│       ├── signals/               # validation / publication / generator 对外入口
+│       ├── universes/             # Definition / Membership / Dataset
+│       ├── experiments/           # Experiment/Variant 定义与研究契约
+│       ├── artifacts/             # 独立 Plugin Artifact wheel 构建
+│       ├── tasks/                 # generate_signal_run / generate_universe_dataset / event_study
+│       ├── contract/              # Provider API、DTO 与只读 catalog facade
+│       ├── signal_filtering/
+│       ├── performance_analysis/
+│       ├── anomaly_discovery/
+│       ├── g2_minute/
+│       └── cli.py
+├── scripts/ci/                    # CI 适配器与辅助脚本
+└── tests/                         # core + warehouse / strategy / backtest 测试
 ```
 
 ## 安装
@@ -79,7 +118,8 @@ pip install dist/nooshare_core-0.1.0-py3-none-any.whl
 nooshare --help
 ```
 
-开发依赖额外包含 `pytest`、`ruff` 和 `moto[s3]`（用于隔离的 S3 mock 测试）。
+开发依赖额外包含 `pytest`、`ruff`、`import-linter` 和 `moto[s3]`
+（用于隔离的 S3 mock 测试）。
 
 ## 配置
 
@@ -94,10 +134,6 @@ cp .env.example .env
 
 - PostgreSQL：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`、
   `PGCONNECT_TIMEOUT`（标准 libpq 名称）。
-- stunnel：`STUNNEL_HOST`、`STUNNEL_PORT`、`STUNNEL_PSK_IDENTITY`、
-  `STUNNEL_PSK_KEY`、`STUNNEL_PG_SNI`、`STUNNEL_LOCAL_PG_PORT`、
-  `STUNNEL_BINARY`、`STUNNEL_RUNTIME_DIR`、`STUNNEL_STARTUP_TIMEOUT`、
-  `STUNNEL_STOP_TIMEOUT`。
 - RustFS：`RUSTFS_ENDPOINT`、`RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`、
   `RUSTFS_BUCKET`、`RUSTFS_REGION`、`RUSTFS_VERIFY_SSL`、
   `RUSTFS_CONNECT_TIMEOUT`、`RUSTFS_READ_TIMEOUT`。
@@ -109,16 +145,45 @@ nooshare config check
 nooshare config check --json
 ```
 
+## 统一 Python API
+
+```python
+from nooshare_core import warehouse, strategy, backtest
+
+run = strategy.generate_signals(
+    thesis="change_point_onset",
+    universe_dataset_id="<universe-dataset-uuid>",
+    start_date="2024-01-02",
+    end_date="2024-06-28",
+    params={},
+)
+
+evaluation = backtest.evaluate_signals(
+    strategy_run_id=run.strategy_run_id,
+    horizons=(5, 10, 20, 40, 60),
+)
+
+simulation = backtest.run_portfolio(
+    strategy_run_id=run.strategy_run_id,
+    initial_cash=100000,
+    allocation_policy="fixed-fraction:0.05",
+)
+```
+
+- `strategy.generate_signals()` 只负责信号生产与不可变 Signal Dataset 发布，不包含模拟交易。
+- `backtest.evaluate_signals()` 只计算前向收益，不创建账户、订单或持仓。
+- `backtest.run_portfolio()` 才走唯一执行内核、账本与 `backtest.*` 事实持久化。
+
 ## 数据库 API 使用示例
 
-`nooshare_core.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
+`nooshare_core.warehouse.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
 不需要各自重复创建 Engine 或 Session。
 
 ```python
 from sqlalchemy import text
 
 from nooshare_core.config import load_settings
-from nooshare_core.database import Database, execute_read, execute_write
+from nooshare_core.warehouse.database import Database, execute_read, execute_write
 
 with Database(load_settings().postgres) as db:
     # 只读查询：在 PostgreSQL READ ONLY 事务中执行，SQL 必须是单条 SELECT，
@@ -175,13 +240,17 @@ python examples/database_usage.py
 
 Migration 范围与权威说明：
 
-- `nooshare_core/migrations/env.py` 只允许 `finance` schema 反射 / autogenerate，
-  版本表为独立的 `public.nooshare_core_alembic_version`，不与
-  `public.alembic_version` 或 warehouse ledger 冲突。
-- 初始 revision `0001_finance_schema` 创建或幂等 adopt 现有 `finance` 四张表：
-  `balance_sheet`、`income_statement`、`cash_flow`、`quarterly_report`，
-  包含主键、列默认值（`now()`）和表 / 列注释；downgrade 只删除这四张表，
-  不会删除 schema 或其他业务对象。
+- 两个独立 Alembic 配置与 ledger：
+  `alembic.ini` -> `warehouse_history/`（`public.warehouse_alembic_version`，
+  管理 `market`、`strategy_lab`、`backtest`、`tong`、`ju`）；
+  `alembic-finance.ini` -> `finance_history/`
+  （`public.nooshare_core_alembic_version`，只管理 `finance`）。
+- warehouse 历史当前 head 为 `0021_core_shape_parity`（在其前 `0020_cpo_event_evaluation`
+  增加 CPO event evaluation 列）；`iwen` / `capital` / `cninfo` 仅保留 ORM 契约
+  映射，不在 DDL authority 中。
+- finance 历史 `0001_finance_schema` 会先校验已有表结构，不兼容时确定性失败且
+  不做任何 DDL；兼容表通过 ownership ledger 记录为 adopt，downgrade 只删除由
+  migration 创建的表并保留已 adopt 的表。
 - 不要在共享开发数据库或生产数据库上测试性执行 migration。先在可销毁的
   测试数据库验证。
 
@@ -193,17 +262,22 @@ alembic -c alembic.ini history
 alembic -c alembic.ini upgrade head
 alembic -c alembic.ini downgrade base
 
-# 或通过 CLI（内部调用真实 Alembic 实现）
+# finance 历史
+alembic -c alembic-finance.ini current
+alembic -c alembic-finance.ini upgrade head
+alembic -c alembic-finance.ini downgrade base
+
+# 或通过 CLI（默认 all，或 --history warehouse|finance）
 nooshare migration current --json
-nooshare migration history --json
+nooshare migration history --history finance --json
 nooshare migration upgrade
-nooshare migration downgrade base
+nooshare migration downgrade base --history warehouse
 ```
 
-修改 `nooshare_core/schema/finance` 的 ORM 后生成新迁移：
+修改 `nooshare_core/warehouse/schema/finance` 的 ORM 后生成新迁移：
 
 ```bash
-alembic -c alembic.ini revision --autogenerate -m "describe finance change"
+alembic -c alembic-finance.ini revision --autogenerate -m "describe finance change"
 ```
 
 测试中覆盖了独立临时数据库上的 `upgrade -> downgrade -> upgrade`、
@@ -256,10 +330,6 @@ nooshare db inspect [--json]
 nooshare reference list [--json] [--kind raw|normalized|generated]
 nooshare reference verify [DATASET_ID] [--json]
 
-nooshare tunnel start [--json]
-nooshare tunnel stop [--json]
-nooshare tunnel status [--json]
-
 nooshare rustfs check [--json]
 nooshare rustfs buckets [--json]
 
@@ -269,40 +339,18 @@ nooshare migration upgrade [REVISION] [--json]
 nooshare migration downgrade [REVISION] [--json]
 ```
 
-退出码：成功为 `0`；运行失败、校验失败、`tunnel status` 未运行/未就绪为 `1`；
+退出码：成功为 `0`；运行失败、校验失败为 `1`；
 命令行用法或配置校验错误为 `2`。`--json` 输出结构化 JSON。CLI 不输出密码、
 PSK、Access Key、Secret Key 或远程连接地址 / 端口 / endpoint / SNI。
 `--json` 可以放在子命令前或叶子命令后，例如 `nooshare --json db check` 或
 `nooshare db check --json`。
 
-## Tunnel 使用示例
+## CI 隧道脚本
 
-```python
-from nooshare_core.config import load_settings
-from nooshare_core.tunnel import TunnelConfig, TunnelManager
-
-config = TunnelConfig.from_settings(load_settings().stunnel)
-manager = TunnelManager(config)
-
-status = manager.start()          # 启动并等待本地端口就绪
-assert status.running and status.ready
-assert manager.check_readiness()
-
-current = manager.status()        # 包含 running / ready / state / pid
-manager.stop()                    # 终止进程并清理 PSK / 配置文件
-```
-
-行为说明：
-
-- 生成的 stunnel 配置只引用 PSK 文件，不包含 PSK secret；PSK 与配置文件权限为
-  `0600`，运行目录为 `0700`。
-- 同一 `runtime_dir` 重复启动会抛出 `TunnelAlreadyRunningError`（CLI 退出码 `1`），
-  不会覆盖正在运行进程的凭据。
-- 启动期间进程异常退出会抛出 `TunnelProcessExitedError`（带 returncode 和脱敏
-  日志尾部）；端口未就绪超时抛出 `TunnelReadinessError`。
-- 停止/启动失败会清理进程与 PSK/配置文件；日志不会输出 PSK 内容。
-- CI 中的 `scripts/ci/pro_tunnel.py start|stop` 直接复用该模块，不依赖 GitHub
-  Actions 专有 Python 包或环境。
+公开包不再导出 tunnel 模块或 CLI 命令。Pro PostgreSQL 隧道仅由 CI 使用
+`scripts/ci/pro_tunnel.py start|stop|status`，脚本只依赖 Python 标准库，从
+`STUNNEL_HOST`、`STUNNEL_PSK` 等环境变量读取配置；PSK/配置文件权限为 `0600`，
+downgrade/停止时清理本地密钥文件。
 
 ## RustFS 使用示例
 
@@ -348,9 +396,8 @@ with RustFSClient(load_settings().rustfs) as client:
 测试分层与标记：
 
 - `unit`：纯单元测试（配置、参考数据 manifest / 校验、模型校验等）。
-- `integration_mock`：使用 moto 隔离 S3 / 本地 fake stunnel 进程的集成测试。
-- `integration_local`：需要隔离、可销毁 PostgreSQL 数据库或本机可用 stunnel
-  二进制的本地集成测试。
+- `integration_mock`：使用 moto 隔离 S3 / 本地 fake 进程的集成测试。
+- `integration_local`：需要隔离、可销毁 PostgreSQL 数据库的本地集成测试。
 - `external`：保留用于需要外部基础设施的测试；默认不纳入本地回归。
 
 运行单元与 mock 测试（不需要数据库）：
@@ -397,6 +444,6 @@ included in the request. Encrypted result Artifacts are retained for one day.
 
 The repository Actions secret `PRO_PG_REQUEST_PRIVATE_KEY` must contain the
 PEM private key corresponding to
-`nooshare_core/executor/pro_pg_request_public.pem`. Never commit the private
+`nooshare_core/warehouse/executor/pro_pg_request_public.pem`. Never commit the private
 key. Read requests are read-only. Write requests roll back by default; a
 commit requires both `commit: true` and `commit_confirmation: "COMMIT"`.

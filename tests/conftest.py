@@ -6,16 +6,16 @@ import psycopg
 from psycopg import sql
 import pytest
 
-from nooshare_core.config import PostgresConfig, StunnelConfig
-from nooshare_core.schema.base import Base
+from nooshare_core.config import PostgresConfig
+from nooshare_core.warehouse.schema.base import Base
 
 # Import all schema modules to register them with Base.metadata
-import nooshare_core.schema.backtest  # noqa: F401
-import nooshare_core.schema.finance  # noqa: F401
-import nooshare_core.schema.ju  # noqa: F401
-import nooshare_core.schema.market  # noqa: F401
-import nooshare_core.schema.strategy_lab  # noqa: F401
-import nooshare_core.schema.tong  # noqa: F401
+import nooshare_core.warehouse.schema.backtest  # noqa: F401
+import nooshare_core.warehouse.schema.finance  # noqa: F401
+import nooshare_core.warehouse.schema.ju  # noqa: F401
+import nooshare_core.warehouse.schema.market  # noqa: F401
+import nooshare_core.warehouse.schema.strategy_lab  # noqa: F401
+import nooshare_core.warehouse.schema.tong  # noqa: F401
 
 
 def local_db_tests_enabled() -> bool:
@@ -69,17 +69,6 @@ def disposable_database_context(prefix: str = "nooshare_test_"):
 
 
 @pytest.fixture
-def stunnel_config():
-    return StunnelConfig(
-        host="88.151.32.6",
-        port=27002,
-        psk_identity="k-ci",
-        psk_key="test-key-value",
-        pg_sni="pg.noos.com",
-    )
-
-
-@pytest.fixture
 def pg_config():
     """从环境变量加载 PG 连接配置（CI 通过 PGPASSWORD 等注入）。"""
     return PostgresConfig(
@@ -106,7 +95,9 @@ def setup_schemas(disposable_database):
 
     database = disposable_database
     engine = create_engine(database.sqlalchemy_url())
-    schema_names = ["market", "ju", "tong", "backtest", "strategy_lab", "finance"]
+    schema_names = sorted(
+        {table.schema for table in Base.metadata.tables.values() if table.schema}
+    )
     with engine.connect() as conn:
         for schema in schema_names:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))

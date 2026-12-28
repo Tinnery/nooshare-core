@@ -4,8 +4,8 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from nooshare_core.executor.request_execution import execute_request, validate_request
-from nooshare_core.executor.sql_policy import validate_sql
+from nooshare_core.warehouse.executor.request_execution import execute_request, validate_request
+from nooshare_core.warehouse.executor.sql_policy import validate_sql
 
 pytestmark = pytest.mark.integration_local
 

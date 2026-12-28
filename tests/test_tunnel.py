@@ -14,16 +14,23 @@ from pathlib import Path
 
 import pytest
 
-from nooshare_core.tunnel import (
-    TunnelAlreadyRunningError,
-    TunnelConfig,
-    TunnelConfigurationError,
-    TunnelManager,
-    TunnelPortInUseError,
-    TunnelProcessExitedError,
-    TunnelReadinessError,
-    check_tcp_readiness,
-)
+import importlib.util
+from pathlib import Path as _Path
+
+_SCRIPT = _Path(__file__).resolve().parents[1] / "scripts" / "ci" / "pro_tunnel.py"
+_spec = importlib.util.spec_from_file_location("pro_tunnel_ci", _SCRIPT)
+assert _spec is not None and _spec.loader is not None
+_ci = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _ci
+_spec.loader.exec_module(_ci)
+TunnelAlreadyRunningError = _ci.TunnelAlreadyRunningError
+TunnelConfig = _ci.TunnelConfig
+TunnelConfigurationError = _ci.TunnelConfigurationError
+TunnelManager = _ci.TunnelManager
+TunnelPortInUseError = _ci.TunnelPortInUseError
+TunnelProcessExitedError = _ci.TunnelProcessExitedError
+TunnelReadinessError = _ci.TunnelReadinessError
+check_tcp_readiness = _ci.check_tcp_readiness
 
 pytestmark = pytest.mark.integration_mock
 

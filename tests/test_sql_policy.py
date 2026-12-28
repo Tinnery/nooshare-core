@@ -1,6 +1,6 @@
 import pytest
 
-from nooshare_core.executor.sql_policy import SQLPolicyError, validate_sql
+from nooshare_core.warehouse.executor.sql_policy import SQLPolicyError, validate_sql
 
 
 @pytest.mark.parametrize(

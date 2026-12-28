@@ -50,7 +50,7 @@ while True:
 def _isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for key in list(os.environ):
-        if key.startswith(("STUNNEL_", "RUSTFS_")):
+        if key.startswith("RUSTFS_"):
             monkeypatch.delenv(key, raising=False)
 
 
@@ -85,7 +85,7 @@ def _free_port() -> int:
 def test_help_version_and_usage_error(capsys):
     code, out, err = _run(capsys, ["--help"])
     assert code == 0
-    assert "config" in out and "migration" in out and "tunnel" in out and "rustfs" in out
+    assert "config" in out and "migration" in out and "rustfs" in out
     assert err == ""
     code, out, _ = _run(capsys, ["--version"])
     assert code == 0
@@ -101,10 +101,6 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     monkeypatch.setenv("PGUSER", "nooshare")
     monkeypatch.setenv("PGPASSWORD", "pg-secret-value")
     monkeypatch.setenv("PGDATABASE", "nooshare")
-    monkeypatch.setenv("STUNNEL_HOST", "127.0.0.1")
-    monkeypatch.setenv("STUNNEL_PORT", "27002")
-    monkeypatch.setenv("STUNNEL_PSK_IDENTITY", "k-ci")
-    monkeypatch.setenv("STUNNEL_PSK_KEY", "psk-secret-value")
     monkeypatch.setenv("RUSTFS_ENDPOINT", "http://localhost:9000")
     monkeypatch.setenv("RUSTFS_ACCESS_KEY", "access-secret-value")
     monkeypatch.setenv("RUSTFS_SECRET_KEY", "rustfs-secret-value")
@@ -117,7 +113,6 @@ def test_config_check_never_prints_secrets(monkeypatch, capsys):
     assert payload["ok"] is True
     assert payload["warnings"] == []
     assert payload["postgres"]["password_configured"] is True
-    assert payload["stunnel"]["psk_key_configured"] is True
     assert payload["rustfs"]["secret_key_configured"] is True
     for secret in (
         "pg-secret-value",
@@ -144,7 +139,6 @@ def test_config_check_warnings_and_invalid_endpoint(monkeypatch, capsys):
     monkeypatch.setenv("PGUSER", "nooshare")
     monkeypatch.setenv("PGDATABASE", "nooshare")
     monkeypatch.delenv("PGPASSWORD", raising=False)
-    monkeypatch.setenv("STUNNEL_HOST", "127.0.0.1")
     monkeypatch.setenv("STUNNEL_PG_SNI", "pg.noos.com")
     monkeypatch.setenv("RUSTFS_ENDPOINT", "not-a-url")
     code, out, _ = _run(capsys, ["config", "check", "--json"])
@@ -189,7 +183,8 @@ def test_db_check_and_inspect(disposable_database, monkeypatch, capsys):
     payload = json.loads(out)
     assert payload["ok"] is True
     assert payload["target"]["database_configured"] is True
-    assert disposable_database.password not in out
+    if disposable_database.password:
+        assert disposable_database.password not in out
     assert disposable_database.host not in out
     assert str(disposable_database.port) not in out
 
@@ -248,49 +243,6 @@ def test_rustfs_commands(monkeypatch, capsys):
         assert "cli-bucket" in [item["name"] for item in payload["buckets"]]
 
 
-def test_tunnel_commands(tmp_path, monkeypatch, capsys):
-    binary = _fake_binary(tmp_path)
-    port = _free_port()
-    runtime = tmp_path / "runtime"
-    monkeypatch.setenv("STUNNEL_HOST", "127.0.0.1")
-    monkeypatch.setenv("STUNNEL_PORT", "27002")
-    monkeypatch.setenv("STUNNEL_PSK_IDENTITY", "k-ci")
-    monkeypatch.setenv("STUNNEL_PSK_KEY", "cli-psk-secret")
-    monkeypatch.setenv("STUNNEL_PG_SNI", "pg.noos.com")
-    monkeypatch.setenv("STUNNEL_LOCAL_PG_PORT", str(port))
-    monkeypatch.setenv("STUNNEL_BINARY", str(binary))
-    monkeypatch.setenv("STUNNEL_RUNTIME_DIR", str(runtime))
-    monkeypatch.setenv("STUNNEL_STARTUP_TIMEOUT", "5")
-
-    code, out, err = _run(capsys, ["tunnel", "status", "--json"])
-    assert code == 1
-    assert json.loads(out)["running"] is False
-
-    code, out, err = _run(capsys, ["tunnel", "start", "--json"])
-    assert code == 0
-    assert "cli-psk-secret" not in out and "cli-psk-secret" not in err
-    payload = json.loads(out)
-    assert payload["running"] is True
-    assert payload["ready"] is True
-
-    code, _, err = _run(capsys, ["tunnel", "start", "--json"])
-    assert code == 1
-    assert "already running" in err.lower()
-    assert "cli-psk-secret" not in err
-
-    code, out, _ = _run(capsys, ["tunnel", "status", "--json"])
-    assert code == 0
-    assert json.loads(out)["ready"] is True
-
-    code, out, err = _run(capsys, ["tunnel", "stop", "--json"])
-    assert code == 0
-    assert json.loads(out)["stopped"] is True
-    assert not (runtime / "stunnel.psk").exists()
-
-    code, out, _ = _run(capsys, ["tunnel", "status", "--json"])
-    assert code == 1
-    assert json.loads(out)["running"] is False
-
 
 def test_migration_commands(disposable_database, monkeypatch, capsys):
     _set_pg_env(monkeypatch, disposable_database)
@@ -298,26 +250,52 @@ def test_migration_commands(disposable_database, monkeypatch, capsys):
     code, out, err = _run(capsys, ["migration", "current", "--json"])
     assert code == 0
     assert err == ""
-    assert json.loads(out)["current"] is None
+    payload = json.loads(out)
+    assert payload["histories"]["warehouse"]["current"] is None
+    assert payload["histories"]["finance"]["current"] is None
 
-    code, out, _ = _run(capsys, ["migration", "history", "--json"])
+    code, out, _ = _run(
+        capsys, ["migration", "history", "--history", "finance", "--json"]
+    )
     assert code == 0
-    revisions = json.loads(out)["revisions"]
-    assert [item["revision"] for item in revisions] == ["0001_finance_schema"]
+    payload = json.loads(out)
+    assert payload["history"] == "finance"
+    assert [item["revision"] for item in payload["revisions"]] == [
+        "0001_finance_schema"
+    ]
 
     code, out, _ = _run(capsys, ["migration", "upgrade", "--json"])
     assert code == 0
     payload = json.loads(out)
     assert payload["ok"] is True
-    assert payload["current"] == "0001_finance_schema"
+    assert payload["histories"]["warehouse"]["current"] == "0021_core_shape_parity"
+    assert payload["histories"]["finance"]["current"] == "0001_finance_schema"
 
-    code, out, _ = _run(capsys, ["migration", "current", "--json"])
+    code, out, _ = _run(
+        capsys, ["migration", "current", "--history", "finance", "--json"]
+    )
     assert code == 0
     assert json.loads(out)["current"] == "0001_finance_schema"
 
-    code, out, _ = _run(capsys, ["migration", "downgrade", "base", "--json"])
+    code, out, _ = _run(
+        capsys, ["migration", "downgrade", "base", "--history", "finance", "--json"]
+    )
     assert code == 0
     assert json.loads(out)["current"] is None
 
-    code, _, _ = _run(capsys, ["migration", "upgrade", "head"])
+    code, out, _ = _run(
+        capsys, ["migration", "downgrade", "base", "--history", "warehouse", "--json"]
+    )
     assert code == 0
+    assert json.loads(out)["current"] is None
+
+    code, out, _ = _run(capsys, ["migration", "upgrade", "--history", "finance"])
+    assert code == 0
+    assert "upgraded to head" in out
+
+
+def test_help_version_and_usage_error_does_not_mention_tunnel(capsys):
+    code, out, err = _run(capsys, ["--help"])
+    assert code == 0
+    assert "tunnel" not in out
+    assert err == ""

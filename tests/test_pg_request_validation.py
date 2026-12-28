@@ -1,6 +1,6 @@
 import pytest
 
-from nooshare_core.executor.request_execution import ExecutionError, validate_request
+from nooshare_core.warehouse.executor.request_execution import ExecutionError, validate_request
 
 
 BASE = {

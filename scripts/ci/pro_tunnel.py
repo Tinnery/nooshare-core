@@ -1,22 +1,614 @@
 #!/usr/bin/env python3
-"""CI adapter for the reusable nooshare_core.tunnel module.
+"""Self-contained CI adapter for the Pro PostgreSQL stunnel tunnel.
 
-Uses only the Python standard library plus the local package so it can run in
-lightweight CI jobs before runtime dependencies are installed.
+This script intentionally uses only the Python standard library. It does not
+import any public ``nooshare_core`` tunnel API: the tunnel lifecycle lives in
+``scripts/ci/`` and is used only by CI workflows.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+import errno
+import fcntl
+import logging
 import os
 import re
+import signal
+import socket
+import subprocess
 import sys
-from pathlib import Path
+import time
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+class TunnelError(Exception):
+    """Base class for tunnel management failures."""
 
-from nooshare_core.tunnel import TunnelConfig, TunnelManager  # noqa: E402
+
+class TunnelConfigurationError(TunnelError):
+    """Invalid tunnel configuration."""
+
+
+class TunnelAlreadyRunningError(TunnelError):
+    """A tunnel is already running for this runtime directory."""
+
+
+class TunnelPortInUseError(TunnelError):
+    """The configured local listener port is already occupied."""
+
+
+class TunnelProcessExitedError(TunnelError):
+    """The tunnel process exited unexpectedly."""
+
+    def __init__(self, message: str, *, returncode: int | None = None, log_tail: str = ""):
+        super().__init__(message)
+        self.returncode = returncode
+        self.log_tail = log_tail
+
+
+class TunnelReadinessError(TunnelError):
+    """The local tunnel listener did not become ready in time."""
+
+
+class TunnelStopError(TunnelError):
+    """The tunnel process could not be stopped."""
+
+
+@dataclass(frozen=True)
+class TunnelConfig:
+    """Configuration for a local stunnel client tunnel."""
+
+    host: str = "127.0.0.1"
+    port: int = 27002
+    psk_identity: str = "k-ci"
+    psk_key: str = field(default="", repr=False)
+    pg_sni: str = "pg.noos.com"
+    local_host: str = "127.0.0.1"
+    local_pg_port: int = 15432
+    binary: str = "stunnel"
+    runtime_dir: Path = Path("/tmp/nooshare-tunnel")
+    startup_timeout: float = 10.0
+    stop_timeout: float = 5.0
+    debug: int = 5
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.runtime_dir, Path):
+            object.__setattr__(self, "runtime_dir", Path(self.runtime_dir))
+
+    def validate(self) -> None:
+        if not self.host or not self.host.strip():
+            raise TunnelConfigurationError("Tunnel host is required")
+        if not self.pg_sni or not self.pg_sni.strip():
+            raise TunnelConfigurationError("Tunnel SNI is required")
+        if not self.local_host or not self.local_host.strip():
+            raise TunnelConfigurationError("Tunnel local host is required")
+        if not (1 <= self.port <= 65535):
+            raise TunnelConfigurationError("Tunnel port must be between 1 and 65535")
+        if not (1 <= self.local_pg_port <= 65535):
+            raise TunnelConfigurationError("Tunnel local port must be between 1 and 65535")
+        if not self.psk_identity or any(ch in self.psk_identity for ch in ":\r\n"):
+            raise TunnelConfigurationError("Tunnel PSK identity is missing or invalid")
+        if not self.psk_key or any(ch in self.psk_key for ch in "\r\n"):
+            raise TunnelConfigurationError("Tunnel PSK key is missing or invalid")
+        if self.startup_timeout <= 0 or self.stop_timeout <= 0:
+            raise TunnelConfigurationError("Tunnel timeouts must be positive")
+        if not str(self.binary).strip():
+            raise TunnelConfigurationError("Tunnel binary is required")
+
+    @property
+    def psk_line(self) -> str:
+        return f"{self.psk_identity}:{self.psk_key}"
+
+    @property
+    def psk_path(self) -> Path:
+        return self.runtime_dir / "stunnel.psk"
+
+    @property
+    def config_path(self) -> Path:
+        return self.runtime_dir / "stunnel.conf"
+
+    @property
+    def log_path(self) -> Path:
+        return self.runtime_dir / "stunnel.log"
+
+    @property
+    def pid_path(self) -> Path:
+        return self.runtime_dir / "stunnel.pid"
+
+    def safe_dict(self) -> dict[str, Any]:
+        return {
+            "host": self.host,
+            "port": self.port,
+            "psk_identity": self.psk_identity,
+            "psk_key_configured": bool(self.psk_key),
+            "pg_sni": self.pg_sni,
+            "local_host": self.local_host,
+            "local_pg_port": self.local_pg_port,
+            "binary": self.binary,
+            "runtime_dir": str(self.runtime_dir),
+            "startup_timeout": self.startup_timeout,
+            "stop_timeout": self.stop_timeout,
+        }
+
+    def render_stunnel_config(self) -> str:
+        """Render a stunnel client config that never embeds the PSK secret."""
+        self.validate()
+        return (
+            "; Generated by scripts/ci/pro_tunnel.py. Contains no credentials.\n"
+            f"pid = {self.pid_path}\n"
+            f"output = {self.log_path}\n"
+            "foreground = yes\n"
+            f"debug = {self.debug}\n"
+            "\n"
+            "[pg]\n"
+            "client = yes\n"
+            f"accept = {self.local_host}:{self.local_pg_port}\n"
+            f"connect = {self.host}:{self.port}\n"
+            f"sni = {self.pg_sni}\n"
+            f"PSKsecrets = {self.psk_path}\n"
+        )
+
+    @classmethod
+    def from_settings(cls, settings: Any) -> "TunnelConfig":
+        """Build from ``StunnelConfig``-like object (duck-typed for stdlib CI use)."""
+        return cls(
+            host=str(getattr(settings, "host", "127.0.0.1")),
+            port=int(getattr(settings, "port", 27002)),
+            psk_identity=str(getattr(settings, "psk_identity", "k-ci")),
+            psk_key=str(getattr(settings, "psk_key", "")),
+            pg_sni=str(getattr(settings, "pg_sni", "pg.noos.com")),
+            local_pg_port=int(getattr(settings, "local_pg_port", 15432)),
+            binary=str(getattr(settings, "binary", "stunnel")),
+            runtime_dir=Path(str(getattr(settings, "runtime_dir", "/tmp/nooshare-tunnel"))),
+            startup_timeout=float(getattr(settings, "startup_timeout", 10.0)),
+            stop_timeout=float(getattr(settings, "stop_timeout", 5.0)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessInfo:
+    pid: int | None
+    running: bool
+    exit_code: int | None = None
+    stale_pid: bool = False
+
+
+class ProcessManager:
+    """Manage a single detached process identified by a runtime-dir PID file."""
+
+    def __init__(self, runtime_dir: Path, *, stop_timeout: float = 5.0) -> None:
+        self.runtime_dir = Path(runtime_dir)
+        self.stop_timeout = stop_timeout
+        self.pid_path = self.runtime_dir / "stunnel.pid"
+        self.log_path = self.runtime_dir / "stunnel.log"
+        self.lock_path = self.runtime_dir / "tunnel.lock"
+        self._handle: subprocess.Popen[bytes] | None = None
+        self._marker: str | None = str(self.runtime_dir / "stunnel.conf")
+
+    def ensure_runtime_dir(self) -> None:
+        self.runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            self.runtime_dir.chmod(0o700)
+        except OSError:
+            pass
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        self.ensure_runtime_dir()
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            os.chmod(self.lock_path, 0o600)
+        except OSError:
+            pass
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    def read_pid(self) -> int | None:
+        try:
+            raw = self.pid_path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return None
+        try:
+            pid = int(raw)
+        except ValueError:
+            return None
+        return pid if pid > 0 else None
+
+    def write_pid(self, pid: int) -> None:
+        self.ensure_runtime_dir()
+        fd = os.open(self.pid_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, f"{pid}\n".encode("ascii"))
+        finally:
+            os.close(fd)
+        try:
+            self.pid_path.chmod(0o600)
+        except OSError:
+            pass
+
+    def _remove_pid_file(self) -> None:
+        try:
+            self.pid_path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+    @staticmethod
+    def _pid_alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError as exc:
+            if exc.errno == errno.ESRCH:
+                return False
+            return True
+        # Treat zombies as no longer running.
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            fields = stat.rsplit(")", 1)[-1].split()
+            if fields and fields[0] == "Z":
+                return False
+        except OSError:
+            pass
+        return True
+
+    def _pid_matches_marker(self, pid: int, marker: str | None) -> bool:
+        if not marker:
+            return True
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            # /proc unavailable or unreadable: fall back to existence check.
+            return True
+        if not raw:
+            return False
+        args = [item.decode("utf-8", errors="replace") for item in raw.split(b"\x00") if item]
+        return marker in args or any(marker in item for item in args)
+
+    def status(self) -> ProcessInfo:
+        exit_code = self._handle.poll() if self._handle is not None else None
+        pid = self.read_pid()
+        if pid is None:
+            return ProcessInfo(pid=None, running=False, exit_code=exit_code)
+        alive = self._pid_alive(pid)
+        matches = alive and self._pid_matches_marker(pid, self._marker)
+        if alive and matches:
+            return ProcessInfo(pid=pid, running=True, exit_code=None)
+        stale = True
+        self._remove_pid_file()
+        # If the tracked handle exited, reap it and report its real exit code.
+        if self._handle is not None and exit_code is None:
+            exit_code = self._handle.poll()
+            if exit_code is None:
+                try:
+                    exit_code = self._handle.wait(timeout=0.2)
+                except subprocess.TimeoutExpired:
+                    exit_code = None
+        return ProcessInfo(pid=None, running=False, exit_code=exit_code, stale_pid=stale)
+
+    def spawn(self, command: list[str], *, marker: str) -> subprocess.Popen[bytes]:
+        self.ensure_runtime_dir()
+        info = self.status()
+        if info.running:
+            raise TunnelAlreadyRunningError(f"Tunnel process is already running (pid {info.pid})")
+        self._handle = None
+        self._marker = marker
+        try:
+            log_handle = open(self.log_path, "ab", buffering=0)
+        except OSError as exc:
+            raise TunnelError("Unable to open tunnel log file") from exc
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                close_fds=True,
+            )
+        except OSError as exc:
+            raise TunnelError("Unable to start tunnel process") from exc
+        finally:
+            log_handle.close()
+        self._handle = process
+        self.write_pid(process.pid)
+        return process
+
+    def poll(self) -> int | None:
+        if self._handle is not None:
+            return self._handle.poll()
+        info = self.status()
+        if info.running:
+            return None
+        return info.exit_code if info.exit_code is not None else -1
+
+    def terminate(self, *, timeout: float | None = None) -> bool:
+        timeout = self.stop_timeout if timeout is None else timeout
+        pid = self.read_pid()
+        if pid is None:
+            self._reap_handle()
+            return False
+        alive = self._pid_alive(pid)
+        matches = alive and self._pid_matches_marker(pid, self._marker)
+        if not alive or not matches:
+            self._remove_pid_file()
+            self._reap_handle()
+            return False
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            self._remove_pid_file()
+            self._reap_handle()
+            return False
+        except OSError as exc:
+            raise TunnelStopError("Unable to signal tunnel process") from exc
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self._reap_handle() is not None or not self._pid_alive(pid):
+                self._remove_pid_file()
+                return True
+            time.sleep(0.05)
+        if self._pid_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError as exc:
+                raise TunnelStopError("Unable to terminate tunnel process") from exc
+            kill_deadline = time.monotonic() + 2.0
+            while time.monotonic() < kill_deadline and self._pid_alive(pid):
+                time.sleep(0.05)
+            self._reap_handle()
+        self._remove_pid_file()
+        return True
+
+    def _reap_handle(self) -> int | None:
+        if self._handle is None:
+            return None
+        code = self._handle.poll()
+        if code is None:
+            try:
+                code = self._handle.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                return None
+        return code
+
+    def read_log_tail(self, max_chars: int = 4000) -> str:
+        try:
+            text = self.log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        return text[-max_chars:]
+
+
+logger = logging.getLogger(__name__)
+
+
+def check_tcp_readiness(host: str, port: int, *, timeout: float = 2.0) -> bool:
+    """Return True when a TCP connection to host:port succeeds."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelStatus:
+    running: bool
+    ready: bool
+    pid: int | None
+    local_host: str
+    local_port: int
+    runtime_dir: str
+    state: str
+    log_path: str
+    exit_code: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "running": self.running,
+            "ready": self.ready,
+            "pid": self.pid,
+            "local_host": self.local_host,
+            "local_port": self.local_port,
+            "runtime_dir": self.runtime_dir,
+            "state": self.state,
+            "log_path": self.log_path,
+            "exit_code": self.exit_code,
+        }
+
+
+class TunnelManager:
+    """Manage the lifecycle of a local stunnel client process."""
+
+    def __init__(
+        self, config: TunnelConfig, *, process_manager: ProcessManager | None = None
+    ) -> None:
+        self.config = config
+        self.config.validate()
+        self.runtime_dir = Path(config.runtime_dir)
+        self.psk_path = config.psk_path
+        self.config_path = config.config_path
+        self.log_path = config.log_path
+        self.pid_path = config.pid_path
+        self._process = process_manager or ProcessManager(
+            self.runtime_dir, stop_timeout=config.stop_timeout
+        )
+
+    @classmethod
+    def from_settings(cls, settings: Any) -> "TunnelManager":
+        return cls(TunnelConfig.from_settings(settings))
+
+    def _sanitize(self, text: str) -> str:
+        if self.config.psk_key:
+            text = text.replace(self.config.psk_key, "<redacted>")
+        return text
+
+    def _write_secret_file(self, path: Path, content: str) -> None:
+        flags = os.O_CREAT | os.O_WRONLY | os.O_TRUNC
+        fd = os.open(path, flags, 0o600)
+        try:
+            os.write(fd, content.encode("utf-8"))
+        finally:
+            os.close(fd)
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+
+    def _prepare_runtime_files(self) -> None:
+        self._process.ensure_runtime_dir()
+        self._write_secret_file(self.psk_path, self.config.psk_line + "\n")
+        self._write_secret_file(self.config_path, self.config.render_stunnel_config())
+
+    def _cleanup_secret_files(self) -> None:
+        for path in (self.psk_path, self.config_path):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+
+    def _port_bindable(self) -> bool:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((self.config.local_host, self.config.local_pg_port))
+            return True
+        except OSError:
+            return False
+        finally:
+            sock.close()
+
+    def _readiness(self) -> bool:
+        return check_tcp_readiness(self.config.local_host, self.config.local_pg_port, timeout=0.5)
+
+    def _status_locked(self) -> TunnelStatus:
+        info = self._process.status()
+        running = info.running
+        ready = self._readiness() if running else False
+        state = "running" if running and ready else "starting" if running else "stopped"
+        if not running and (info.exit_code is not None or info.stale_pid):
+            state = "exited"
+        return TunnelStatus(
+            running=running,
+            ready=ready,
+            pid=info.pid,
+            local_host=self.config.local_host,
+            local_port=self.config.local_pg_port,
+            runtime_dir=str(self.runtime_dir),
+            state=state,
+            log_path=str(self.log_path),
+            exit_code=info.exit_code,
+        )
+
+    def status(self) -> TunnelStatus:
+        with self._process.lock():
+            return self._status_locked()
+
+    def check_readiness(self, *, timeout: float = 2.0) -> bool:
+        return check_tcp_readiness(
+            self.config.local_host, self.config.local_pg_port, timeout=timeout
+        )
+
+    def _wait_until_ready(self) -> None:
+        deadline = time.monotonic() + self.config.startup_timeout
+        while time.monotonic() < deadline:
+            code = self._process.poll()
+            if code is not None:
+                tail = self._sanitize(self._process.read_log_tail())
+                raise TunnelProcessExitedError(
+                    f"Tunnel process exited during startup with code {code}",
+                    returncode=code,
+                    log_tail=tail,
+                )
+            if self._readiness():
+                return
+            time.sleep(0.05)
+        code = self._process.poll()
+        if code is not None:
+            tail = self._sanitize(self._process.read_log_tail())
+            raise TunnelProcessExitedError(
+                f"Tunnel process exited during startup with code {code}",
+                returncode=code,
+                log_tail=tail,
+            )
+        raise TunnelReadinessError(
+            f"Tunnel did not become ready on "
+            f"{self.config.local_host}:{self.config.local_pg_port} "
+            f"within {self.config.startup_timeout:.1f}s"
+        )
+
+    def start(self) -> TunnelStatus:
+        self.config.validate()
+        self._process.ensure_runtime_dir()
+        with self._process.lock():
+            current = self._process.status()
+            if current.running:
+                raise TunnelAlreadyRunningError(f"Tunnel is already running (pid {current.pid})")
+            if self._port_bindable() is False or self._readiness():
+                raise TunnelPortInUseError(
+                    f"Local port {self.config.local_pg_port} is already in use"
+                )
+            self._prepare_runtime_files()
+            try:
+                self._process.spawn(
+                    [self.config.binary, str(self.config_path)],
+                    marker=str(self.config_path),
+                )
+                self._wait_until_ready()
+            except BaseException:
+                self._process.terminate(timeout=self.config.stop_timeout)
+                self._cleanup_secret_files()
+                raise
+            status = self._status_locked()
+            logger.info(
+                "Tunnel started pid=%s local=%s:%s",
+                status.pid,
+                status.local_host,
+                status.local_port,
+            )
+            return status
+
+    def stop(self) -> bool:
+        with self._process.lock():
+            try:
+                stopped = self._process.terminate(timeout=self.config.stop_timeout)
+            finally:
+                self._cleanup_secret_files()
+            if stopped:
+                logger.info("Tunnel stopped")
+            return stopped
+
+    def restart(self) -> TunnelStatus:
+        self.stop()
+        return self.start()
+
+    def __enter__(self) -> "TunnelManager":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            self.stop()
+        except TunnelError:
+            pass
 
 
 def _config_from_env() -> TunnelConfig:

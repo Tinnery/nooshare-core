@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import event, text
 
 from nooshare_core.config import PostgresConfig
-from nooshare_core.database import (
+from nooshare_core.warehouse.database import (
     Database,
     DatabaseConnectionError,
     DatabaseError,

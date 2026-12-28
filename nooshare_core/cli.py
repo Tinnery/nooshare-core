@@ -12,11 +12,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from nooshare_core.config import Settings, load_settings
-from nooshare_core.database import Database, DatabaseError
-from nooshare_core.migration import MigrationManager
+from nooshare_core.warehouse.database import Database, DatabaseError
+from nooshare_core.warehouse.migration import UnifiedMigrationManager
 from nooshare_core.reference import ReferenceDataError, ReferenceRegistry
 from nooshare_core.storage import RustFSClient, StorageError
-from nooshare_core.tunnel import TunnelConfig, TunnelError, TunnelManager
 
 VERSION = "0.1.0"
 
@@ -53,7 +52,7 @@ def _leaf(parent, name: str, help_text: str):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nooshare",
-        description="NooShare Core infrastructure CLI (config, database, reference data, tunnel, RustFS, migrations)",
+        description="NooShare Core infrastructure CLI (config, database, reference data, RustFS, migrations)",
     )
     parser.add_argument("--version", action="version", version=f"nooshare-core {VERSION}")
     parser.add_argument(
@@ -81,12 +80,6 @@ def build_parser() -> argparse.ArgumentParser:
     ref_verify = _leaf(ref_sub, "verify", "verify reference dataset SHA-256 and size")
     ref_verify.add_argument("dataset_id", nargs="?", help="dataset id (default: verify all)")
 
-    tunnel_p = sub.add_parser("tunnel", help="stunnel tunnel commands")
-    tunnel_sub = tunnel_p.add_subparsers(dest="command", required=True)
-    _leaf(tunnel_sub, "start", "start the local tunnel and wait for readiness")
-    _leaf(tunnel_sub, "stop", "stop the local tunnel and clean up secret files")
-    _leaf(tunnel_sub, "status", "show tunnel process and readiness status")
-
     rustfs_p = sub.add_parser("rustfs", help="RustFS object storage commands")
     rustfs_sub = rustfs_p.add_subparsers(dest="command", required=True)
     _leaf(rustfs_sub, "check", "check configured RustFS bucket accessibility")
@@ -94,8 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     migration_p = sub.add_parser("migration", help="Alembic migration commands")
     migration_sub = migration_p.add_subparsers(dest="command", required=True)
-    _leaf(migration_sub, "current", "show current database revision")
-    _leaf(migration_sub, "history", "show migration history")
+    mig_current = _leaf(migration_sub, "current", "show current database revision")
+    mig_history = _leaf(migration_sub, "history", "show migration history")
     mig_up = _leaf(migration_sub, "upgrade", "upgrade database to a revision")
     mig_up.add_argument(
         "revision", nargs="?", default="head", help="target revision (default: head)"
@@ -107,6 +100,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="-1",
         help="target revision (default: -1, use 'base' for empty)",
     )
+    for migration_leaf in (mig_current, mig_history, mig_up, mig_down):
+        migration_leaf.add_argument(
+            "--history",
+            choices=["all", "warehouse", "finance"],
+            default="all",
+            help="migration history to operate on (default: all preserved histories)",
+        )
     return parser
 
 
@@ -125,24 +125,17 @@ def _config_check(args) -> CommandResult:
     errors: list[str] = []
     warnings: list[str] = []
     pg = settings.postgres
-    st = settings.stunnel
     rf = settings.rustfs
     if not pg.host or not pg.user or not pg.database:
         errors.append("postgres host/user/database must not be empty")
     if not (1 <= pg.port <= 65535):
         errors.append("postgres port must be between 1 and 65535")
-    if not st.host or not st.pg_sni or not st.psk_identity:
-        errors.append("stunnel host/pg_sni/psk_identity must not be empty")
-    if not (1 <= st.port <= 65535) or not (1 <= st.local_pg_port <= 65535):
-        errors.append("stunnel ports must be between 1 and 65535")
     if not rf.endpoint or not rf.endpoint.startswith(("http://", "https://")):
         errors.append("rustfs endpoint must be an http(s) URL")
     if not rf.bucket:
         errors.append("rustfs bucket must not be empty")
     if not pg.password:
         warnings.append("PGPASSWORD is not configured")
-    if not st.psk_key:
-        warnings.append("STUNNEL_PSK_KEY is not configured")
     if not rf.access_key or not rf.secret_key:
         warnings.append("RUSTFS credentials are not fully configured")
     payload = {
@@ -150,16 +143,6 @@ def _config_check(args) -> CommandResult:
         "errors": errors,
         "warnings": warnings,
         "postgres": pg.safe_summary(),
-        "stunnel": {
-            "host_configured": bool(st.host),
-            "port_configured": 1 <= st.port <= 65535,
-            "psk_identity_configured": bool(st.psk_identity),
-            "psk_key_configured": bool(st.psk_key),
-            "pg_sni_configured": bool(st.pg_sni),
-            "local_pg_port": st.local_pg_port,
-            "runtime_dir": st.runtime_dir,
-            "binary": st.binary,
-        },
         "rustfs": rf.safe_summary(),
     }
     lines = ["config: " + ("ok" if payload["ok"] else "invalid")]
@@ -169,10 +152,6 @@ def _config_check(args) -> CommandResult:
         "postgres: configured="
         f"{bool(pg.host and pg.user and pg.database)} "
         f"password_configured={bool(pg.password)}"
-    )
-    lines.append(
-        f"stunnel: configured={bool(st.host and st.pg_sni and st.psk_identity)} "
-        f"psk_key_configured={bool(st.psk_key)} local_port={st.local_pg_port}"
     )
     lines.append(
         f"rustfs: configured={bool(rf.endpoint and rf.bucket)} "
@@ -244,36 +223,6 @@ def _reference_verify(args) -> CommandResult:
     return CommandResult(payload=payload, text="\n".join(lines), exit_code=0 if ok else 1)
 
 
-def _tunnel(args) -> CommandResult:
-    settings = _load_settings()
-    manager = TunnelManager(TunnelConfig.from_settings(settings.stunnel))
-    if args.command == "start":
-        status = manager.start()
-        return CommandResult(
-            payload={"ok": True, **status.to_dict()},
-            text=(
-                f"tunnel started pid={status.pid} "
-                f"local={status.local_host}:{status.local_port} ready={status.ready}"
-            ),
-        )
-    if args.command == "stop":
-        stopped = manager.stop()
-        status = manager.status()
-        return CommandResult(
-            payload={"stopped": stopped, "status": status.to_dict()},
-            text=f"tunnel stopped={stopped}",
-        )
-    status = manager.status()
-    running_ready = status.running and status.ready
-    return CommandResult(
-        payload=status.to_dict(),
-        text=(
-            f"tunnel state={status.state} running={status.running} ready={status.ready} "
-            f"pid={status.pid}"
-        ),
-        exit_code=0 if running_ready else 1,
-    )
-
 
 def _rustfs(args) -> CommandResult:
     settings = _load_settings()
@@ -303,60 +252,119 @@ def _rustfs(args) -> CommandResult:
 
 def _migration(args) -> CommandResult:
     settings = _load_settings()
-    manager = MigrationManager(settings.postgres)
+    unified = UnifiedMigrationManager(settings.postgres)
+    histories = (
+        ("warehouse", "finance")
+        if args.history == "all"
+        else (args.history,)
+    )
+    managers = [unified.for_history(name) for name in histories]
     try:
         if args.command == "current":
-            info = manager.current()
-            payload = info
-            text = (
-                f"current={info['current']} heads={','.join(info['heads'])} "
-                f"current_heads={','.join(info['current_heads']) or '-'}"
+            states = {m.history_name: m.current() for m in managers}
+            if len(managers) == 1:
+                info = next(iter(states.values()))
+                text = (
+                    f"history={info['history']} current={info['current']} "
+                    f"heads={','.join(info['heads'])} "
+                    f"current_heads={','.join(info['current_heads']) or '-'}"
+                )
+                return CommandResult(payload=info, text=text)
+            text = "\n".join(
+                f"{name}: current={info['current']} "
+                f"heads={','.join(info['heads'])}"
+                for name, info in states.items()
             )
-            return CommandResult(payload=payload, text=text)
+            return CommandResult(payload={"histories": states}, text=text)
         if args.command == "history":
-            revisions = manager.history()
-            payload = {"revisions": revisions}
+            if len(managers) == 1:
+                manager = managers[0]
+                revisions = manager.history_entries()
+                payload = {"history": manager.history_name, "revisions": revisions}
+                lines = [
+                    f"{item['revision']}\t{'(head)' if item['is_head'] else ''}\t{item['doc'] or ''}"
+                    for item in revisions
+                ]
+                return CommandResult(payload=payload, text="\n".join(lines) or "no revisions")
+            histories_payload = {
+                manager.history_name: manager.history_entries() for manager in managers
+            }
             lines = [
+                f"[{manager.history_name}] "
                 f"{item['revision']}\t{'(head)' if item['is_head'] else ''}\t{item['doc'] or ''}"
-                for item in revisions
+                for manager in managers
+                for item in manager.history_entries()
             ]
-            return CommandResult(payload=payload, text="\n".join(lines) or "no revisions")
-        if args.command == "upgrade":
-            manager.upgrade(args.revision)
-            info = manager.current()
             return CommandResult(
-                payload={"ok": True, "action": "upgrade", "revision": args.revision, **info},
-                text=f"upgraded to {args.revision}; current={info['current']}",
+                payload={"histories": histories_payload},
+                text="\n".join(lines) or "no revisions",
+            )
+        if args.command == "upgrade":
+            for manager in managers:
+                manager.upgrade(args.revision)
+            states = {m.history_name: m.current() for m in managers}
+            if len(managers) == 1:
+                info = next(iter(states.values()))
+                return CommandResult(
+                    payload={"ok": True, "action": "upgrade", "revision": args.revision, **info},
+                    text=f"upgraded to {args.revision}; current={info['current']}",
+                )
+            text = "; ".join(
+                f"{name}={info['current']}" for name, info in states.items()
+            )
+            return CommandResult(
+                payload={
+                    "ok": True,
+                    "action": "upgrade",
+                    "revision": args.revision,
+                    "histories": states,
+                },
+                text=f"upgraded to {args.revision}; {text}",
             )
         if args.command == "downgrade":
-            manager.downgrade(args.revision)
-            info = manager.current()
+            for manager in managers:
+                manager.downgrade(args.revision)
+            states = {m.history_name: m.current() for m in managers}
+            if len(managers) == 1:
+                info = next(iter(states.values()))
+                return CommandResult(
+                    payload={"ok": True, "action": "downgrade", "revision": args.revision, **info},
+                    text=f"downgraded to {args.revision}; current={info['current']}",
+                )
+            text = "; ".join(
+                f"{name}={info['current']}" for name, info in states.items()
+            )
             return CommandResult(
-                payload={"ok": True, "action": "downgrade", "revision": args.revision, **info},
-                text=f"downgraded to {args.revision}; current={info['current']}",
+                payload={
+                    "ok": True,
+                    "action": "downgrade",
+                    "revision": args.revision,
+                    "histories": states,
+                },
+                text=f"downgraded to {args.revision}; {text}",
             )
     except Exception as exc:
-        from alembic.util.exc import CommandError
-        from sqlalchemy.exc import SQLAlchemyError
+        from nooshare_core.warehouse.database.exceptions import translate_database_error
 
-        from nooshare_core.database.exceptions import translate_database_error
-
-        if isinstance(exc, SQLAlchemyError):
-            raise CLIError(str(translate_database_error(exc)), 1) from exc
-        if isinstance(exc, CommandError):
-            message = str(exc)
+        def _sanitize(message: str) -> str:
             for secret in (
                 settings.postgres.password,
-                settings.stunnel.psk_key,
                 settings.rustfs.secret_key,
                 settings.rustfs.access_key,
             ):
                 if secret:
                     message = message.replace(secret, "<redacted>")
-            raise CLIError(f"Migration failed: {message}", 1) from exc
+            return message
+
+        module_name = type(exc).__module__
+        if module_name.startswith(("sqlalchemy", "psycopg")):
+            raise CLIError(
+                _sanitize(f"Migration failed: {translate_database_error(exc)}"), 1
+            ) from exc
+        if module_name.startswith("alembic") or isinstance(exc, (RuntimeError, ValueError)):
+            raise CLIError(_sanitize(f"Migration failed: {exc}"), 1) from exc
         raise
     raise CLIError(f"Unknown migration command: {args.command}", 2)
-
 
 def _dispatch(args) -> CommandResult:
     if args.group == "config" and args.command == "check":
@@ -369,8 +377,6 @@ def _dispatch(args) -> CommandResult:
         return _reference_list(args)
     if args.group == "reference" and args.command == "verify":
         return _reference_verify(args)
-    if args.group == "tunnel":
-        return _tunnel(args)
     if args.group == "rustfs":
         return _rustfs(args)
     if args.group == "migration":
@@ -404,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         _emit_error(f"Invalid configuration fields: {', '.join(fields)}", json_mode=json_mode)
         return 2
-    except (DatabaseError, StorageError, TunnelError, ReferenceDataError) as exc:
+    except (DatabaseError, StorageError, ReferenceDataError) as exc:
         _emit_error(str(exc) or type(exc).__name__, json_mode=json_mode)
         return 1
     except Exception as exc:  # pragma: no cover - last-resort sanitized error

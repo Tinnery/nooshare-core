@@ -1,0 +1,776 @@
+{
+  "buy_then_sell_default_costs": {
+    "costs": {
+      "commission": "4.837444",
+      "slippage": "9.675",
+      "stamp_duty": "4.947525",
+      "total": "19.459969",
+      "transfer_fee": "0.0"
+    },
+    "deviations": [],
+    "equity_curve": [
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      },
+      {
+        "cash": "990542.911319",
+        "cumulative_return": "0.000443",
+        "date": 20240103,
+        "market_value": "9900.0",
+        "nav": "1.000443",
+        "total_asset": "1000442.911319"
+      },
+      {
+        "cash": "1000430.540031",
+        "cumulative_return": "0.000431",
+        "date": 20240104,
+        "market_value": "0.0",
+        "nav": "1.000431",
+        "total_asset": "1000430.540031"
+      }
+    ],
+    "exit_events": [],
+    "fills": [
+      {
+        "commission": "2.363681",
+        "date": 20240103,
+        "net_cash": "-9457.088681000001",
+        "price": "10.50525",
+        "shares": 900,
+        "side": "BUY",
+        "slippage": "4.725",
+        "stamp_duty": "0.0",
+        "symbol": "sh600000",
+        "total_cost": "7.088680999999999",
+        "transfer_fee": "0.0"
+      },
+      {
+        "commission": "2.473763",
+        "date": 20240104,
+        "net_cash": "9887.628712000002",
+        "price": "10.9945",
+        "shares": 900,
+        "side": "SELL",
+        "slippage": "4.95",
+        "stamp_duty": "4.947525",
+        "symbol": "sh600000",
+        "total_cost": "12.371288",
+        "transfer_fee": "0.0"
+      }
+    ],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "-9457.088681",
+        "date": 20240103,
+        "kind": "BUY",
+        "shares": 900,
+        "symbol": "sh600000"
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "9887.628712",
+        "date": 20240104,
+        "kind": "SELL",
+        "shares": 900,
+        "symbol": "sh600000"
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240104,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.035669",
+      "annualized_turnover": "1.573324",
+      "annualized_volatility": "0.005026",
+      "equity_samples": "3.0",
+      "final_nav": "1.000431",
+      "initial_cash": "1000000.0",
+      "max_drawdown": "-1.2e-05",
+      "sharpe_ratio": "7.097389",
+      "total_return": "0.000431",
+      "trade_count": "1.0",
+      "trading_days": "3.0",
+      "turnover": "0.019344"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 900,
+        "reason": "",
+        "requested_shares": 900,
+        "side": "BUY",
+        "status": "FILLED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      },
+      {
+        "date": 20240104,
+        "filled_shares": 900,
+        "reason": "",
+        "requested_shares": 900,
+        "side": "SELL",
+        "status": "FILLED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [
+      {
+        "avg_cost": "10.507876",
+        "date": 20240103,
+        "last_price": "11.0",
+        "market_value": "9900.0",
+        "shares": 900,
+        "symbol": "sh600000"
+      }
+    ],
+    "trades": [
+      {
+        "avg_entry_price": "10.50525",
+        "avg_exit_price": "10.9945",
+        "entry_qty": 900,
+        "exit_qty": 900,
+        "gross_pnl": "440.325",
+        "gross_return": "0.046572",
+        "net_pnl": "430.540031",
+        "net_return": "0.045537",
+        "open_qty": 0,
+        "status": "CLOSED",
+        "symbol": "sh600000",
+        "total_cost": "19.459969",
+        "trade_id": "765bd165-e968-51e5-90e8-a853f53b3fd4"
+      }
+    ]
+  },
+  "insufficient_cash_reject": {
+    "costs": {
+      "commission": 0,
+      "slippage": 0,
+      "stamp_duty": 0,
+      "total": 0,
+      "transfer_fee": 0
+    },
+    "deviations": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "INSUFFICIENT_CASH",
+        "symbol": "sh600000",
+        "target_shares": 100,
+        "target_weight": "1.0"
+      }
+    ],
+    "equity_curve": [
+      {
+        "cash": "1050.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1050.0"
+      },
+      {
+        "cash": "1050.0",
+        "cumulative_return": "0.0",
+        "date": 20240103,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1050.0"
+      },
+      {
+        "cash": "1050.0",
+        "cumulative_return": "0.0",
+        "date": 20240104,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1050.0"
+      }
+    ],
+    "exit_events": [],
+    "fills": [],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240104,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.0",
+      "annualized_turnover": "0.0",
+      "annualized_volatility": "0.0",
+      "equity_samples": "3.0",
+      "final_nav": "1.0",
+      "initial_cash": "1050.0",
+      "max_drawdown": "0.0",
+      "sharpe_ratio": "0.0",
+      "total_return": "0.0",
+      "trade_count": "0.0",
+      "trading_days": "3.0",
+      "turnover": "0.0"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "INSUFFICIENT_CASH",
+        "requested_shares": 100,
+        "side": "BUY",
+        "status": "REJECTED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [],
+    "trades": []
+  },
+  "limit_up_reject": {
+    "costs": {
+      "commission": 0,
+      "slippage": 0,
+      "stamp_duty": 0,
+      "total": 0,
+      "transfer_fee": 0
+    },
+    "deviations": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "OPEN_LIMIT_UP",
+        "symbol": "sh600000",
+        "target_shares": 900,
+        "target_weight": "0.01"
+      }
+    ],
+    "equity_curve": [
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      },
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240103,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      }
+    ],
+    "exit_events": [],
+    "fills": [],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.0",
+      "annualized_turnover": "0.0",
+      "annualized_volatility": "0.0",
+      "equity_samples": "2.0",
+      "final_nav": "1.0",
+      "initial_cash": "1000000.0",
+      "max_drawdown": "0.0",
+      "sharpe_ratio": "0.0",
+      "total_return": "0.0",
+      "trade_count": "0.0",
+      "trading_days": "2.0",
+      "turnover": "0.0"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "OPEN_LIMIT_UP",
+        "requested_shares": 900,
+        "side": "BUY",
+        "status": "REJECTED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [],
+    "trades": []
+  },
+  "multi_symbol_rebalance": {
+    "costs": {
+      "commission": "17.516031",
+      "slippage": "35.025",
+      "stamp_duty": "10.444775",
+      "total": "62.985806",
+      "transfer_fee": "0.0"
+    },
+    "deviations": [],
+    "equity_curve": [
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      },
+      {
+        "cash": "971828.883981",
+        "cumulative_return": "0.001129",
+        "date": 20240103,
+        "market_value": "29300.0",
+        "nav": "1.001129",
+        "total_asset": "1001128.883981"
+      },
+      {
+        "cash": "971687.014194",
+        "cumulative_return": "0.001787",
+        "date": 20240104,
+        "market_value": "30100.0",
+        "nav": "1.001787",
+        "total_asset": "1001787.014194"
+      }
+    ],
+    "exit_events": [],
+    "fills": [
+      {
+        "commission": "4.989994",
+        "date": 20240103,
+        "net_cash": "-19964.964994",
+        "price": "10.50525",
+        "shares": 1900,
+        "side": "BUY",
+        "slippage": "9.975",
+        "stamp_duty": "0.0",
+        "symbol": "sh600000",
+        "total_cost": "14.964994",
+        "transfer_fee": "0.0"
+      },
+      {
+        "commission": "2.051025",
+        "date": 20240103,
+        "net_cash": "-8206.151025000001",
+        "price": "20.51025",
+        "shares": 400,
+        "side": "BUY",
+        "slippage": "4.1",
+        "stamp_duty": "0.0",
+        "symbol": "sh600001",
+        "total_cost": "6.151025",
+        "transfer_fee": "0.0"
+      },
+      {
+        "commission": "5.222387",
+        "date": 20240104,
+        "net_cash": "20873.882837999998",
+        "price": "10.9945",
+        "shares": 1900,
+        "side": "SELL",
+        "slippage": "10.45",
+        "stamp_duty": "10.444775",
+        "symbol": "sh600000",
+        "total_cost": "26.117162",
+        "transfer_fee": "0.0"
+      },
+      {
+        "commission": "5.252625",
+        "date": 20240104,
+        "net_cash": "-21015.752625",
+        "price": "21.0105",
+        "shares": 1000,
+        "side": "BUY",
+        "slippage": "10.5",
+        "stamp_duty": "0.0",
+        "symbol": "sh600001",
+        "total_cost": "15.752625",
+        "transfer_fee": "0.0"
+      }
+    ],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "-19964.964994",
+        "date": 20240103,
+        "kind": "BUY",
+        "shares": 1900,
+        "symbol": "sh600000"
+      },
+      {
+        "cash_delta": "-8206.151025",
+        "date": 20240103,
+        "kind": "BUY",
+        "shares": 400,
+        "symbol": "sh600001"
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "20873.882838",
+        "date": 20240104,
+        "kind": "SELL",
+        "shares": 1900,
+        "symbol": "sh600000"
+      },
+      {
+        "cash_delta": "-21015.752625",
+        "date": 20240104,
+        "kind": "BUY",
+        "shares": 1000,
+        "symbol": "sh600001"
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240104,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.156286",
+      "annualized_turnover": "5.693015",
+      "annualized_volatility": "0.005211",
+      "equity_samples": "3.0",
+      "final_nav": "1.001787",
+      "initial_cash": "1000000.0",
+      "max_drawdown": "0.0",
+      "sharpe_ratio": "29.994041",
+      "total_return": "0.001787",
+      "trade_count": "2.0",
+      "trading_days": "3.0",
+      "turnover": "0.069996"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 1900,
+        "reason": "",
+        "requested_shares": 1900,
+        "side": "BUY",
+        "status": "FILLED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      },
+      {
+        "date": 20240103,
+        "filled_shares": 400,
+        "reason": "",
+        "requested_shares": 400,
+        "side": "BUY",
+        "status": "FILLED",
+        "symbol": "sh600001",
+        "trigger_price": "0.0"
+      },
+      {
+        "date": 20240104,
+        "filled_shares": 1900,
+        "reason": "",
+        "requested_shares": 1900,
+        "side": "SELL",
+        "status": "FILLED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      },
+      {
+        "date": 20240104,
+        "filled_shares": 1000,
+        "reason": "",
+        "requested_shares": 1000,
+        "side": "BUY",
+        "status": "FILLED",
+        "symbol": "sh600001",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [
+      {
+        "avg_cost": "10.507876",
+        "date": 20240103,
+        "last_price": "11.0",
+        "market_value": "20900.0",
+        "shares": 1900,
+        "symbol": "sh600000"
+      },
+      {
+        "avg_cost": "20.515378",
+        "date": 20240103,
+        "last_price": "21.0",
+        "market_value": "8400.0",
+        "shares": 400,
+        "symbol": "sh600001"
+      },
+      {
+        "avg_cost": "20.872788",
+        "date": 20240104,
+        "last_price": "21.5",
+        "market_value": "30100.0",
+        "shares": 1400,
+        "symbol": "sh600001"
+      }
+    ],
+    "trades": [
+      {
+        "avg_entry_price": "10.50525",
+        "avg_exit_price": "10.9945",
+        "entry_qty": 1900,
+        "exit_qty": 1900,
+        "gross_pnl": "929.575",
+        "gross_return": "0.046572",
+        "net_pnl": "908.917844",
+        "net_return": "0.045537",
+        "open_qty": 0,
+        "status": "CLOSED",
+        "symbol": "sh600000",
+        "total_cost": "41.082156",
+        "trade_id": "602b51d4-87d6-518d-9c71-5939a0c800b5"
+      },
+      {
+        "avg_entry_price": "20.867571",
+        "avg_exit_price": "0.0",
+        "entry_qty": 1400,
+        "exit_qty": 0,
+        "gross_pnl": "7.30365",
+        "gross_return": "0.00025",
+        "net_pnl": "0.0",
+        "net_return": "0.0",
+        "open_qty": 1400,
+        "status": "OPEN",
+        "symbol": "sh600001",
+        "total_cost": "21.90365",
+        "trade_id": "d67b1002-cf42-50a7-884e-75a4c5a00cc1"
+      }
+    ]
+  },
+  "st_filter_reject": {
+    "costs": {
+      "commission": 0,
+      "slippage": 0,
+      "stamp_duty": 0,
+      "total": 0,
+      "transfer_fee": 0
+    },
+    "deviations": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "ST",
+        "symbol": "sh600000",
+        "target_shares": 900,
+        "target_weight": "0.01"
+      }
+    ],
+    "equity_curve": [
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      },
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240103,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      }
+    ],
+    "exit_events": [],
+    "fills": [],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.0",
+      "annualized_turnover": "0.0",
+      "annualized_volatility": "0.0",
+      "equity_samples": "2.0",
+      "final_nav": "1.0",
+      "initial_cash": "1000000.0",
+      "max_drawdown": "0.0",
+      "sharpe_ratio": "0.0",
+      "total_return": "0.0",
+      "trade_count": "0.0",
+      "trading_days": "2.0",
+      "turnover": "0.0"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "ST",
+        "requested_shares": 900,
+        "side": "BUY",
+        "status": "REJECTED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [],
+    "trades": []
+  },
+  "zero_volume_reject": {
+    "costs": {
+      "commission": 0,
+      "slippage": 0,
+      "stamp_duty": 0,
+      "total": 0,
+      "transfer_fee": 0
+    },
+    "deviations": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "ZERO_VOLUME",
+        "symbol": "sh600000",
+        "target_shares": 900,
+        "target_weight": "0.01"
+      }
+    ],
+    "equity_curve": [
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240102,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      },
+      {
+        "cash": "1000000.0",
+        "cumulative_return": "0.0",
+        "date": 20240103,
+        "market_value": "0.0",
+        "nav": "1.0",
+        "total_asset": "1000000.0"
+      }
+    ],
+    "exit_events": [],
+    "fills": [],
+    "ledger": [
+      {
+        "cash_delta": "0.0",
+        "date": 20240102,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      },
+      {
+        "cash_delta": "0.0",
+        "date": 20240103,
+        "kind": "MARK",
+        "shares": 0,
+        "symbol": ""
+      }
+    ],
+    "metrics": {
+      "annualization_days": "244.0",
+      "annualized_return": "0.0",
+      "annualized_turnover": "0.0",
+      "annualized_volatility": "0.0",
+      "equity_samples": "2.0",
+      "final_nav": "1.0",
+      "initial_cash": "1000000.0",
+      "max_drawdown": "0.0",
+      "sharpe_ratio": "0.0",
+      "total_return": "0.0",
+      "trade_count": "0.0",
+      "trading_days": "2.0",
+      "turnover": "0.0"
+    },
+    "orders": [
+      {
+        "date": 20240103,
+        "filled_shares": 0,
+        "reason": "ZERO_VOLUME",
+        "requested_shares": 900,
+        "side": "BUY",
+        "status": "REJECTED",
+        "symbol": "sh600000",
+        "trigger_price": "0.0"
+      }
+    ],
+    "positions": [],
+    "trades": []
+  }
+}

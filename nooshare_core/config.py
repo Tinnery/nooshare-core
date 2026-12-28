@@ -18,32 +18,6 @@ EXPECTED_USER = "nooshare"
 """执行器请求必须使用的角色名称。"""
 
 
-class StunnelConfig(BaseSettings):
-    """stunnel 内网穿透配置。"""
-
-    model_config = SettingsConfigDict(env_prefix="STUNNEL_")
-
-    host: str = "88.151.32.6"
-    port: int = 27002
-    psk_identity: str = "k-ci"
-    psk_key: str = Field(default="", repr=False)
-    pg_sni: str = "pg.noos.com"
-
-    # 本地监听端口（stunnel client 模式）
-    local_pg_port: int = 15432
-
-    # 隧道进程与运行目录（可选覆盖）
-    binary: str = "stunnel"
-    runtime_dir: str = "/tmp/nooshare-tunnel"
-    startup_timeout: float = 10.0
-    stop_timeout: float = 5.0
-
-    @property
-    def psk_line(self) -> str:
-        """生成 stunnel PSK 文件的一行：identity:key"""
-        return f"{self.psk_identity}:{self.psk_key}"
-
-
 class PostgresConfig(BaseSettings):
     """PostgreSQL 连接配置。
 
@@ -77,17 +51,18 @@ class PostgresConfig(BaseSettings):
             kwargs["connect_timeout"] = self.connect_timeout
         return kwargs
 
-    def sqlalchemy_url(self):
-        """返回 SQLAlchemy URL 对象（避免把密码拼进可能被日志打印的字符串）。"""
-        from sqlalchemy.engine import URL
+    def sqlalchemy_url(self) -> str:
+        """Return the SQLAlchemy DSN for the Warehouse database layer.
 
-        return URL.create(
-            "postgresql+psycopg",
-            username=self.user,
-            password=self.password or None,
-            host=self.host,
-            port=self.port,
-            database=self.database,
+        Kept as a string builder on the configuration value; SQLAlchemy itself
+        is imported only inside Warehouse (the single database implementation).
+        """
+        from urllib.parse import quote
+
+        user = quote(self.user, safe="")
+        auth = f"{user}:{quote(self.password, safe='')}" if self.password else user
+        return (
+            f"postgresql+psycopg://{auth}@{self.host}:{self.port}/{self.database}"
         )
 
     def safe_summary(self) -> dict[str, Any]:
@@ -131,7 +106,6 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    stunnel: StunnelConfig = Field(default_factory=StunnelConfig)
     postgres: PostgresConfig = Field(default_factory=PostgresConfig)
     rustfs: RustFSConfig = Field(default_factory=RustFSConfig)
 
