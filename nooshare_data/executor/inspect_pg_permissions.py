@@ -193,8 +193,13 @@ def build_report(connection: psycopg.Connection) -> dict[str, Any]:
             "schema_count": len(schemas),
             "relation_count": len(relations),
             "relation_kinds": dict(sorted(relation_kinds.items())),
-            "relations_with_table_level_dml": relation_write_access,
-            "column_level_privilege_count": len(column_privileges),
+            "relations_with_any_table_level_dml": relation_write_access,
+            "relations_with_full_table_level_dml": sum(
+                all(bool(item[key]) for key in ("select", "insert", "update", "delete"))
+                for item in relations
+                if item["kind"] != "sequence"
+            ),
+            "columns_with_effective_privileges": len(column_privileges),
             "sequences_with_usage": sum(
                 bool(item["sequence_usage"])
                 for item in relations
