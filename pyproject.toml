@@ -9,6 +9,8 @@ dependencies = [
     "psycopg[binary]>=3.0",
     "boto3>=1.34",
     "sqlalchemy>=2.0",
+    "cryptography>=43,<47",
+    "sqlglot>=27,<31",
 ]
 
 [project.optional-dependencies]

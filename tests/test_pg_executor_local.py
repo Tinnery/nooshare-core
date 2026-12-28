@@ -1,0 +1,95 @@
+import os
+from uuid import uuid4
+
+import psycopg
+
+from nooshare_data.executor.postgres import execute_request, validate_request
+from nooshare_data.executor.sql_policy import validate_sql
+
+
+def connection_config():
+    return {
+        "host": os.getenv("PG_HOST", "127.0.0.1"),
+        "port": int(os.getenv("PG_PORT", "5432")),
+        "user": os.getenv("PG_USER", "nooshare"),
+        "password": os.getenv("PG_PASSWORD") or None,
+        "dbname": os.getenv("PG_DATABASE", "nooshare"),
+    }
+
+
+def execute(mode, sql_text, *, commit=False):
+    request = validate_request({
+        "schema_version": "nooshare-data.pg-execute.request.v1",
+        "request_id": str(uuid4()),
+        "mode": mode,
+        "sql": sql_text,
+        "commit": commit,
+        "commit_confirmation": "COMMIT" if commit else "",
+    })
+    statement = validate_sql(sql_text, mode)
+    return execute_request(connection_config(), request, statement["statement_type"])
+
+
+def test_local_postgres_read_and_dml_transactions():
+    table_name = "nooshare_executor_test"
+    config = connection_config()
+    with psycopg.connect(**config) as conn:
+        conn.execute(f"DROP TABLE IF EXISTS public.{table_name}")
+        conn.execute(
+            f"CREATE TABLE public.{table_name} "
+            "(id integer PRIMARY KEY, value text NOT NULL)"
+        )
+        conn.execute(
+            f"INSERT INTO public.{table_name} (id, value) VALUES (1, 'initial')"
+        )
+        conn.commit()
+
+    try:
+        read_result = execute(
+            "read",
+            f"SELECT id, value FROM public.{table_name} WHERE id = 1",
+        )
+        assert read_result["rows"] == [{"id": 1, "value": "initial"}]
+        assert read_result["identity"]["database"] == "nooshare"
+        assert read_result["identity"]["current_user"] == "nooshare"
+        assert read_result["identity"]["superuser"] is False
+
+        preview = execute(
+            "write",
+            f"UPDATE public.{table_name} SET value = 'preview' WHERE id = 1 RETURNING value",
+        )
+        assert preview["rolled_back"] is True
+        assert preview["committed"] is False
+        assert preview["affected_rows"] == 1
+        assert preview["rows"] == [{"value": "preview"}]
+
+        with psycopg.connect(**config) as conn:
+            assert conn.execute(
+                f"SELECT value FROM public.{table_name} WHERE id = 1"
+            ).fetchone()[0] == "initial"
+
+        inserted = execute(
+            "write",
+            f"INSERT INTO public.{table_name} (id, value) VALUES (2, 'inserted') RETURNING id",
+            commit=True,
+        )
+        assert inserted["committed"] is True
+        assert inserted["affected_rows"] == 1
+
+        updated = execute(
+            "write",
+            f"UPDATE public.{table_name} SET value = 'committed' WHERE id = 1 RETURNING value",
+            commit=True,
+        )
+        assert updated["rows"] == [{"value": "committed"}]
+
+        deleted = execute(
+            "write",
+            f"DELETE FROM public.{table_name} WHERE id = 2 RETURNING id",
+            commit=True,
+        )
+        assert deleted["rows"] == [{"id": 2}]
+    finally:
+        with psycopg.connect(**config) as conn:
+            conn.execute(f"DROP TABLE IF EXISTS public.{table_name}")
+            conn.commit()

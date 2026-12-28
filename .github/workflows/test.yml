@@ -18,13 +18,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: nooshare
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: test
           POSTGRES_DB: nooshare
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U nooshare -d nooshare"
+          --health-cmd "pg_isready -U postgres -d nooshare"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -39,6 +39,17 @@ jobs:
 
       - name: Set up Python
         run: uv python install 3.12
+
+      - name: Create least-privilege local test role
+        env:
+          PGPASSWORD: test
+        run: |
+          psql -h localhost -p 5432 -U postgres -d nooshare -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE nooshare LOGIN PASSWORD 'test'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+          GRANT CONNECT, CREATE, TEMP ON DATABASE nooshare TO nooshare;
+          GRANT USAGE, CREATE ON SCHEMA public TO nooshare;
+          SQL
 
       - name: Install dependencies
         run: uv sync --extra dev
