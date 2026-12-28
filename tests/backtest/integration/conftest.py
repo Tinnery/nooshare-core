@@ -26,15 +26,7 @@ from urllib.parse import unquote, urlsplit
 import psycopg
 import pytest
 
-SHARED_DATABASE_NAMES = frozenset(
-    {
-        "nooshare_dev",
-        "nooshare_stable",
-        "nooshare",
-        "postgres",
-        "template1",
-    }
-)
+TEST_DATABASE_PREFIX = "nooshare_test_"
 
 
 def database_name(db_url: str) -> str:
@@ -51,11 +43,11 @@ def database_name(db_url: str) -> str:
 def shared_database_refusal(db_url: str) -> str | None:
     """Why ``db_url`` must not be used for integration tests, or ``None``."""
     name = database_name(db_url)
-    if name in SHARED_DATABASE_NAMES:
+    if not name.startswith(TEST_DATABASE_PREFIX) or len(name) == len(TEST_DATABASE_PREFIX):
         return (
-            f"refusing to run integration tests against shared database {name!r}; "
-            "integration tests run only on a disposable database created for "
-            "this run (set BACKTEST_TEST_DATABASE_URL to it)"
+            f"refusing to run integration tests against non-disposable database {name!r}; "
+            "integration tests require a database created for this run with the "
+            "nooshare_test_ prefix"
         )
     return None
 
