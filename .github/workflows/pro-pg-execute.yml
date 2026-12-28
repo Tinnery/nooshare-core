@@ -25,6 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate Pro PostgreSQL password secret
+        env:
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+        run: |
+          if [ -z "${PRO_PG_PASSWORD:-}" ]; then
+            echo "::error::PRO_PG_PASSWORD_SECRET_MISSING"
+            exit 1
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -85,6 +94,7 @@ jobs:
 
       - name: Execute owner-issued encrypted request
         env:
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           PRO_PG_REQUEST_PRIVATE_KEY: ${{ secrets.PRO_PG_REQUEST_PRIVATE_KEY }}
           PGHOST: 127.0.0.1
           PGPORT: "15432"

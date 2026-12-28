@@ -35,6 +35,15 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Validate Pro PostgreSQL password secret
+        env:
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+        run: |
+          if [ -z "${PRO_PG_PASSWORD:-}" ]; then
+            echo "::error::PRO_PG_PASSWORD_SECRET_MISSING"
+            exit 1
+          fi
+
       - name: Build the existing stunnel client
         run: bash scripts/ci/build_stunnel.sh
 
@@ -87,6 +96,7 @@ jobs:
 
       - name: Inspect effective Pro PostgreSQL permissions
         env:
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
