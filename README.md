@@ -111,7 +111,7 @@ nooshare config check --json
 
 ## 数据库 API 使用示例
 
-运行时先显式选择 `NOOSHARE_ENV=dev` 或 `NOOSHARE_ENV=primary`。主库默认拒绝 DML / DDL；只有在 Workenv 独立授权后，才同时设置 `NOOSHARE_PRIMARY_WRITE_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare`。这两个值只表达操作授权信号与目标确认，不替代真实授权流程。CI 与 Migration 生命周期测试只能使用 disposable 数据库，不能访问主库。
+运行时先显式选择 `NOOSHARE_ENV=dev` 或 `NOOSHARE_ENV=primary`。主库默认拒绝 DML / DDL；只有在 Workenv 独立授权后，才同时设置 `NOOSHARE_PRIMARY_WRITE_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare`。开发库的持久化 DDL / Migration 同样需要 `NOOSHARE_DEV_DDL_AUTHORIZED=1` 与 `NOOSHARE_CONFIRM_DEV_DDL=nooshare_dev`；临时表除外。这些值只表达操作授权信号与目标确认，不替代真实授权流程。CI 与 Migration 生命周期测试只能使用 disposable 数据库，不能访问主库。
 
 
 `nooshare_core.database` 是统一入口；Engine 由 `Database` 创建并持有，业务模块
@@ -186,7 +186,7 @@ Migration 范围与权威说明：
   包含主键、列默认值（`now()`）和表 / 列注释；downgrade 只删除这四张表，
   不会删除 schema 或其他业务对象。
 - 不要在共享 `nooshare_dev` 或主库 `nooshare` 上测试性执行 migration。先在可销毁的
-  `nooshare_test_*` 数据库验证。主库 Migration 需要独立授权与目标确认。
+  `nooshare_test_*` 数据库验证。开发库 Migration 需要独立 DDL 授权与目标确认；主库 Migration 需要独立主库写授权与目标确认。
 
 ```bash
 # 显式选择目标环境后，通过 Alembic CLI 操作；生产级 DDL 仍需独立授权
