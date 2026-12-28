@@ -79,6 +79,15 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    if (
+        isinstance(postgres_config, PostgresConfig)
+        and postgres_config.environment == "primary"
+        and not postgres_config.primary_write_is_authorized
+    ):
+        raise RuntimeError(
+            "Primary migrations require separate authorization and "
+            "NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
+        )
     connect_args = {}
     if isinstance(postgres_config, PostgresConfig) and postgres_config.connect_timeout > 0:
         connect_args["connect_timeout"] = postgres_config.connect_timeout
