@@ -9,11 +9,11 @@ from nooshare_data.executor.sql_policy import validate_sql
 
 def connection_config():
     return {
-        "host": os.getenv("PG_HOST", "127.0.0.1"),
-        "port": int(os.getenv("PG_PORT", "5432")),
-        "user": os.getenv("PG_USER", "nooshare"),
-        "password": os.getenv("PG_PASSWORD") or None,
-        "dbname": os.getenv("PG_DATABASE", "nooshare"),
+        "host": os.getenv("PGHOST", "127.0.0.1"),
+        "port": int(os.getenv("PGPORT", "5432")),
+        "user": os.getenv("PGUSER", "nooshare"),
+        "password": os.getenv("PGPASSWORD") or None,
+        "dbname": os.getenv("PGDATABASE", "nooshare"),
     }
 
 

@@ -26,12 +26,14 @@ def stunnel_config():
 
 @pytest.fixture
 def pg_config():
+    """从环境变量加载 PG 连接配置（CI 通过 PGPASSWORD 等注入）。"""
+    import os
     return PostgresConfig(
-        host="localhost",
-        port=5432,
-        user="nooshare",
-        password="test",
-        database="nooshare",
+        host=os.getenv("PGHOST", "localhost"),
+        port=int(os.getenv("PGPORT", "5432")),
+        user=os.getenv("PGUSER", "nooshare"),
+        password=os.getenv("PGPASSWORD", ""),
+        database=os.getenv("PGDATABASE", "nooshare"),
     )
 
 
@@ -39,11 +41,11 @@ def pg_config():
 def setup_schemas():
     """Create all schemas and tables for local testing."""
     import os
-    host = os.getenv('PG_HOST', '127.0.0.1')
-    port = os.getenv('PG_PORT', '5432')
-    user = os.getenv('PG_USER', 'nooshare')
-    password = os.getenv('PG_PASSWORD', '')
-    database = os.getenv('PG_DATABASE', 'nooshare')
+    host = os.getenv('PGHOST', '127.0.0.1')
+    port = os.getenv('PGPORT', '5432')
+    user = os.getenv('PGUSER', 'nooshare')
+    password = os.getenv('PGPASSWORD', '')
+    database = os.getenv('PGDATABASE', 'nooshare')
     
     # Connect to create schemas
     engine = create_engine(f"postgresql://{user}:{password}@{host}:{port}/{database}")
