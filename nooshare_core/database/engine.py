@@ -23,25 +23,54 @@ from .transaction import readonly_transaction, transaction_scope
 
 
 
-def _install_primary_write_guard(engine: Engine, postgres: PostgresConfig) -> None:
-    """Reject non-read SQL on the primary target unless separately authorized."""
-    if postgres.environment != "primary":
-        return
+def _install_database_guards(engine: Engine, postgres: PostgresConfig) -> None:
+    """Verify target identity and enforce environment-specific SQL write gates."""
+    if engine.dialect.name == "postgresql":
+        @event.listens_for(engine, "connect")
+        def verify_connected_database(dbapi_connection, connection_record):
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("SELECT current_database()")
+                actual = cursor.fetchone()[0]
+            finally:
+                cursor.close()
+                dbapi_connection.rollback()
+            if actual != postgres.database:
+                raise DatabaseConfigurationError(
+                    "Connected database does not match the NOOSHARE_ENV-selected target"
+                )
 
     @event.listens_for(engine, "before_cursor_execute")
-    def guard_primary_write(connection, cursor, statement, parameters, context, executemany):
-        if postgres.primary_write_is_authorized:
-            return
+    def guard_database_write(connection, cursor, statement, parameters, context, executemany):
         normalized = statement.strip().rstrip(";").strip().casefold()
-        if normalized == "set transaction read only":
-            return
-        try:
-            validate_read_sql(statement)
-        except Exception as exc:
-            raise DatabaseConfigurationError(
-                "Writes to the primary database require separate authorization "
-                "and NOOSHARE_CONFIRM_PRIMARY_WRITE=nooshare"
-            ) from exc
+
+        if postgres.environment == "primary" and not postgres.primary_write_is_authorized:
+            if normalized == "set transaction read only":
+                return
+            try:
+                validate_read_sql(statement)
+                return
+            except Exception as exc:
+                raise DatabaseConfigurationError(
+                    "Writes to the primary database require separate authorization "
+                    "and exact target confirmation"
+                ) from exc
+
+        if postgres.environment == "dev" and not postgres.dev_ddl_is_authorized:
+            tokens = normalized.split()
+            is_ddl = bool(tokens) and tokens[0] in {
+                "create", "alter", "drop", "truncate", "comment", "grant", "revoke"
+            }
+            is_temporary_create = (
+                len(tokens) > 1 and tokens[0] == "create"
+                and tokens[1] in {"temp", "temporary"}
+            )
+            is_temporary_cleanup = tokens[0] == "drop" and "_temp_" in normalized
+            if is_ddl and not is_temporary_create and not is_temporary_cleanup:
+                raise DatabaseConfigurationError(
+                    "Persistent DDL on the development database requires separate "
+                    "DDL authorization and exact target confirmation"
+                )
 
 
 def create_db_engine(
@@ -66,7 +95,7 @@ def create_db_engine(
             pool_pre_ping=pool_pre_ping,
             connect_args=connect_args,
         )
-        _install_primary_write_guard(engine, postgres)
+        _install_database_guards(engine, postgres)
         return engine
     except SQLAlchemyError as exc:
         raise translate_database_error(exc) from exc
@@ -88,7 +117,7 @@ class Database:
             self.postgres_config, echo=echo, pool_pre_ping=pool_pre_ping
         )
         if engine is not None:
-            _install_primary_write_guard(self._engine, self.postgres_config)
+            _install_database_guards(self._engine, self.postgres_config)
         self._session_factory = create_session_factory(self._engine)
         self._closed = False
 
