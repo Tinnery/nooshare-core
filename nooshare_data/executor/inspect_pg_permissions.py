@@ -214,8 +214,8 @@ def main() -> int:
         "host": os.getenv("PGHOST", "127.0.0.1"),
         "port": int(os.getenv("PGPORT", "15432")),
         "user": os.getenv("PGUSER", EXPECTED_USER),
-        "password": os.getenv("PGPASSWORD") or None,
         "dbname": os.getenv("PGDATABASE", EXPECTED_DATABASE),
+        "passfile": "/dev/null",
         "connect_timeout": 10,
         "application_name": "nooshare-data-permission-inspector",
         "options": (

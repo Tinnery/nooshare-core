@@ -91,7 +91,6 @@ jobs:
           PGPORT: "15432"
           PGUSER: nooshare
           PGDATABASE: nooshare
-          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
           EXPECTED_PG_USER: nooshare
           EXPECTED_PG_DATABASE: nooshare
         run: python -m nooshare_data.executor.inspect_pg_permissions
