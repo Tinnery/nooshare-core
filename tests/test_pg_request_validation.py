@@ -1,6 +1,6 @@
 import pytest
 
-from nooshare_data.executor.postgres import ExecutionError, validate_request
+from nooshare_data.executor.request_execution import ExecutionError, validate_request
 
 
 BASE = {

@@ -15,7 +15,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from nooshare_data.config import load_settings
+from nooshare_data.config import EXPECTED_DATABASE, EXPECTED_USER, load_settings
 
 
 IDENTITY_SQL = """
@@ -141,10 +141,6 @@ WHERE namespace.nspname <> 'information_schema'
   )
 ORDER BY namespace.nspname, relation.relname, attribute.attnum
 """
-
-EXPECTED_DATABASE = os.getenv("EXPECTED_PG_DATABASE", "nooshare")
-EXPECTED_USER = os.getenv("EXPECTED_PG_USER", "nooshare")
-
 
 def validate_identity(identity: dict[str, Any]) -> None:
     """Fail closed unless both the login and active role match the intended identity."""

@@ -8,6 +8,17 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# ---------------------------------------------------------------------------
+# 身份常量 — 单一来源
+# ---------------------------------------------------------------------------
+
+EXPECTED_DATABASE = "nooshare"
+"""执行器请求必须针对的数据库名称。"""
+
+EXPECTED_USER = "nooshare"
+"""执行器请求必须使用的角色名称。"""
+
+
 class StunnelConfig(BaseSettings):
     """stunnel 内网穿透配置。"""
 

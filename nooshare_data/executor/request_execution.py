@@ -9,9 +9,10 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from nooshare_data.config import EXPECTED_DATABASE, EXPECTED_USER
+from nooshare_data.executor.errors import ExecutorCodedError
 
-EXPECTED_DATABASE = "nooshare"
-EXPECTED_USER = "nooshare"
+
 MAX_RESULT_ROWS = 1000
 MAX_AFFECTED_ROWS = 1000
 MAX_RESULT_BYTES = 4 * 1024 * 1024
@@ -30,12 +31,8 @@ WHERE role.rolname = current_user
 """
 
 
-class ExecutionError(ValueError):
+class ExecutionError(ExecutorCodedError):
     """An execution failure safe to return after encryption."""
-
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
 
 
 def validate_request(request: dict[str, Any]) -> dict[str, Any]:

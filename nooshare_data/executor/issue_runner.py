@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 
 from nooshare_data.config import load_settings
-from nooshare_data.executor.postgres import ExecutionError, execute_request, validate_request
+from nooshare_data.executor.request_execution import ExecutionError, execute_request, validate_request
 from nooshare_data.executor.request_crypto import (
     RequestCryptoError,
     assert_private_key_matches_public_file,

@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import psycopg
 
-from nooshare_data.executor.postgres import execute_request, validate_request
+from nooshare_data.executor.request_execution import execute_request, validate_request
 from nooshare_data.executor.sql_policy import validate_sql
 
 
