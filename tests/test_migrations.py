@@ -370,7 +370,8 @@ def _run_alembic_cli(disposable_database, config_name: str, *args: str):
             "PGPORT": str(disposable_database.port),
             "PGUSER": disposable_database.user,
             "PGPASSWORD": disposable_database.password,
-            "PGDATABASE": disposable_database.database,
+            "NOOSHARE_ENV": "test",
+            "NOOSHARE_TEST_DATABASE": disposable_database.database,
             "PGCONNECT_TIMEOUT": str(disposable_database.connect_timeout),
         }
     )
