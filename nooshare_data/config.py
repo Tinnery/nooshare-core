@@ -37,7 +37,7 @@ class PostgresConfig(BaseSettings):
     与 psycopg 和 CI workflow 保持一致。
     """
 
-    model_config = SettingsConfigDict(env_prefix="")
+    model_config = SettingsConfigDict(env_prefix="", populate_by_name=True)
 
     host: str = Field(default="localhost", validation_alias="PGHOST")
     port: int = Field(default=5432, validation_alias="PGPORT")
