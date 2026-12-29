@@ -13,7 +13,6 @@ from alembic import context
 from sqlalchemy import text
 from sqlalchemy.pool import NullPool
 
-from nooshare_core.config import PostgresConfig
 from nooshare_core.config import load_settings
 from nooshare_core.warehouse.database.engine import create_db_engine
 from nooshare_core.warehouse.schema import Base
