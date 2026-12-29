@@ -7,7 +7,9 @@ from nooshare_core.warehouse.api import deps
 
 
 def test_api_engine_uses_canonical_postgres_config(monkeypatch):
-    config = PostgresConfig(environment="primary")
+    monkeypatch.setenv("NOOSHARE_ENV", "primary")
+    monkeypatch.delenv("NOOSHARE_TEST_DATABASE", raising=False)
+    config = PostgresConfig()
     expected_engine = object()
     expected_factory = object()
     captured = {}
