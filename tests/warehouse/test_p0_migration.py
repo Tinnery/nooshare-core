@@ -119,12 +119,19 @@ def _columns(conn) -> dict[str, set[str]]:
 def _alembic(dbname: str, *args: str) -> None:
     env = {
         **os.environ,
-        "warehouse_pg_database": dbname,
-        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
-        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        "NOOSHARE_ENV": "test",
+        "NOOSHARE_TEST_DATABASE": dbname,
+        "PGHOST": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "PGPORT": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "PGUSER": os.environ.get("WAREHOUSE_TEST_PG_USER", "nooshare"),
+        "PGPASSWORD": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
     }
+    # This subprocess explicitly selects the disposable test DB; discard any
+    # inherited legacy target selector rather than allowing ambiguity.
+    env.pop("PGDATABASE", None)
+    for key in tuple(env):
+        if key.startswith("warehouse_pg_"):
+            env.pop(key)
     subprocess.run(
         [sys.executable, "-m", "alembic", *args],
         cwd=REPO_ROOT,
