@@ -126,10 +126,12 @@ def main() -> int:
         failure_code = f"POSTGRES_SQLSTATE_{error.sqlstate or 'UNKNOWN'}"
         status = "failed"
         print(f"PRO_PG_EXECUTION_FAILED code={failure_code}")
-    except Exception:
-        failure_code = "INTERNAL_ERROR"
+    except Exception as error:
+        # Expose only the exception class, never its message or traceback.
+        # This allows operational diagnosis without leaking connection details.
+        failure_code = f"INTERNAL_ERROR_{type(error).__name__}"
         status = "failed"
-        print("PRO_PG_EXECUTION_FAILED code=INTERNAL_ERROR")
+        print(f"PRO_PG_EXECUTION_FAILED code={failure_code}")
 
     if status != "success" and result_public_key_b64:
         try:
