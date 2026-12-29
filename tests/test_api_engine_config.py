@@ -9,6 +9,7 @@ from nooshare_core.warehouse.api import deps
 def test_api_engine_uses_canonical_postgres_config(monkeypatch):
     config = PostgresConfig(environment="primary")
     expected_engine = object()
+    expected_factory = object()
     captured = {}
 
     def fake_create_db_engine(received_config, *, pool_pre_ping):
@@ -16,12 +17,28 @@ def test_api_engine_uses_canonical_postgres_config(monkeypatch):
         captured["pool_pre_ping"] = pool_pre_ping
         return expected_engine
 
+    def fake_sessionmaker(*, bind, autocommit, autoflush):
+        captured["bind"] = bind
+        captured["autocommit"] = autocommit
+        captured["autoflush"] = autoflush
+        return expected_factory
+
     monkeypatch.setattr(
         deps,
         "load_settings",
         lambda: SimpleNamespace(postgres=config),
     )
     monkeypatch.setattr(deps, "create_db_engine", fake_create_db_engine)
-
-    assert deps._create_api_engine() is expected_engine
-    assert captured == {"config": config, "pool_pre_ping": True}
+    monkeypatch.setattr(deps, "sessionmaker", fake_sessionmaker)
+    deps._get_session_factory.cache_clear()
+    try:
+        assert deps._get_session_factory() is expected_factory
+        assert captured == {
+            "config": config,
+            "pool_pre_ping": True,
+            "bind": expected_engine,
+            "autocommit": False,
+            "autoflush": False,
+        }
+    finally:
+        deps._get_session_factory.cache_clear()
