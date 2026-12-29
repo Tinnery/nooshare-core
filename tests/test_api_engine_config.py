@@ -42,3 +42,13 @@ def test_api_engine_uses_canonical_postgres_config(monkeypatch):
         }
     finally:
         deps._get_session_factory.cache_clear()
+
+
+def test_warehouse_runtime_settings_do_not_duplicate_database_target():
+    from nooshare_core.warehouse.config import Settings
+
+    settings = Settings()
+    assert not hasattr(settings, "database_url")
+    assert not hasattr(settings, "warehouse_pg_database")
+    assert not hasattr(settings, "warehouse_pg_host")
+    assert not hasattr(settings, "warehouse_pg_user")
