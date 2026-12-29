@@ -8,7 +8,7 @@ enforced by PostgreSQL:
     manifest cannot claim a research sample the warehouse never stored;
   * legacy static runs keep NULL — the revision is additive, not a backfill;
   * downgrade removes exactly the reference and leaves both tables intact;
-  * the offline ``--sql`` path nooshare_dev actually uses renders and applies.
+  * the offline ``--sql`` path renders and applies against a disposable test database.
 
 Skipped, never faked, when PostgreSQL is unreachable.
 """
@@ -42,20 +42,23 @@ def _admin_url(dbname: str) -> str:
 
 
 def _warehouse_pg_env(dbname: str) -> dict[str, str]:
-    """Bridge WAREHOUSE_TEST_PG_* to the warehouse_pg_* env the alembic subprocess reads.
-
-    Without this the subprocess falls back to the warehouse config defaults
-    (travis@127.0.0.1:5432) and connects to the wrong server/role. The defaults
-    here match those, so a local run without WAREHOUSE_TEST_PG_* is unchanged.
-    """
-    return {
+    """Build the child-process environment for this disposable test database."""
+    env = {
         **os.environ,
-        "warehouse_pg_database": dbname,
-        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
-        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        "NOOSHARE_ENV": "test",
+        "NOOSHARE_TEST_DATABASE": dbname,
+        "PGHOST": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "PGPORT": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "PGUSER": os.environ.get("WAREHOUSE_TEST_PG_USER", "nooshare"),
+        "PGPASSWORD": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
     }
+    # Do not let a legacy database name or retired parallel selector override
+    # Core's single explicit target.
+    env.pop("PGDATABASE", None)
+    for key in tuple(env):
+        if key.startswith("warehouse_pg_"):
+            env.pop(key)
+    return env
 
 
 def _pg_available() -> bool:
@@ -81,7 +84,7 @@ def _alembic(dbname: str, *args: str) -> None:
 
 @pytest.fixture
 def disposable_db():
-    name = f"nooshare_rununiverse_migtest_{uuid.uuid4().hex[:8]}"
+    name = f"nooshare_test_core_rununiverse_mig_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{name}"')
     try:
@@ -220,8 +223,8 @@ def test_downgrade_removes_the_reference_and_keeps_both_tables(disposable_db) ->
 
 
 def test_the_offline_upgrade_renders_without_placeholders_and_applies() -> None:
-    """nooshare_dev has no ledger table, so 0014 is applied as offline SQL."""
-    name = f"nooshare_rununiverse_offline_{uuid.uuid4().hex[:8]}"
+    """A fresh disposable DB has no ledger row, so 0014 is applied as offline SQL."""
+    name = f"nooshare_test_core_rununiverse_offline_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{name}"')
     try:
@@ -232,7 +235,7 @@ def test_the_offline_upgrade_renders_without_placeholders_and_applies() -> None:
                 "0013_universe_dataset:0014_run_universe_dataset", "--sql",
             ],
             cwd=REPO_ROOT,
-            env={**os.environ, "warehouse_pg_database": name},
+            env=_warehouse_pg_env(name),
             check=True,
             capture_output=True,
             text=True,

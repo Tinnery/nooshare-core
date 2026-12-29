@@ -52,20 +52,22 @@ def _admin_url(dbname: str) -> str:
 
 
 def _warehouse_pg_env(dbname: str) -> dict[str, str]:
-    """Bridge WAREHOUSE_TEST_PG_* to the warehouse_pg_* env the alembic subprocess reads.
-
-    Without this the subprocess falls back to the warehouse config defaults
-    (travis@127.0.0.1:5432) and connects to the wrong server/role. The defaults
-    here match those, so a local run without WAREHOUSE_TEST_PG_* is unchanged.
-    """
-    return {
+    """Build the child-process environment for this disposable test database."""
+    env = {
         **os.environ,
-        "warehouse_pg_database": dbname,
-        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
-        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        "NOOSHARE_ENV": "test",
+        "NOOSHARE_TEST_DATABASE": dbname,
+        "PGHOST": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "PGPORT": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "PGUSER": os.environ.get("WAREHOUSE_TEST_PG_USER", "nooshare"),
+        "PGPASSWORD": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
     }
+    # Keep Core's explicit target authoritative; discard retired selectors.
+    env.pop("PGDATABASE", None)
+    for key in tuple(env):
+        if key.startswith("warehouse_pg_"):
+            env.pop(key)
+    return env
 
 
 def _pg_available() -> bool:
@@ -100,7 +102,7 @@ def _tables(conn) -> set[str]:
 
 @pytest.fixture
 def disposable_db():
-    name = f"nooshare_facts_migtest_{uuid.uuid4().hex[:8]}"
+    name = f"nooshare_test_core_facts_mig_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{name}"')
     try:

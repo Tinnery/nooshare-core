@@ -6,14 +6,14 @@ This ledger keeps its historical version table
 
 from __future__ import annotations
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool, text
+from sqlalchemy import text
+from sqlalchemy.pool import NullPool
 
-from nooshare_core.config import PostgresConfig
-from nooshare_core.warehouse.config import get_settings
+from nooshare_core.config import load_settings
+from nooshare_core.warehouse.database.engine import create_db_engine
 from nooshare_core.warehouse.schema import Base
 from nooshare_core.warehouse.schema.base import FINANCE_SCHEMA
 
@@ -21,24 +21,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-postgres_config = config.attributes.get("postgres_config")
-if postgres_config is not None:
-    url = str(postgres_config.sqlalchemy_url())
-    expected_database = postgres_config.database
-elif any(key.startswith("warehouse_pg_") for key in os.environ):
-    # Warehouse-native invocation (e.g. `alembic` CLI driven by warehouse_pg_*
-    # environment variables): there is no core PostgresConfig here, so the
-    # NOOSHARE_ENV authorization gate does not apply, but the connected
-    # database is still verified against the explicitly requested target.
-    warehouse_settings = get_settings()
-    url = warehouse_settings.database_url
-    expected_database = warehouse_settings.warehouse_pg_database
-else:
-    from nooshare_core.config import load_settings
-
-    postgres_config = load_settings().postgres
-    url = str(postgres_config.sqlalchemy_url())
-    expected_database = postgres_config.database
+postgres_config = config.attributes.get("postgres_config") or load_settings().postgres
+url = str(postgres_config.sqlalchemy_url())
+expected_database = postgres_config.database
 config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
 target_metadata = Base.metadata
@@ -82,18 +67,15 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    if isinstance(postgres_config, PostgresConfig) and not postgres_config.migration_write_is_authorized:
+    if not postgres_config.migration_write_is_authorized:
         raise RuntimeError(
             "Migrations require disposable test mode, or separate DDL authorization "
             "and exact target confirmation for a shared database"
         )
-    connect_args = {}
-    if isinstance(postgres_config, PostgresConfig) and postgres_config.connect_timeout > 0:
-        connect_args["connect_timeout"] = postgres_config.connect_timeout
-    engine = create_engine(
-        config.get_main_option("sqlalchemy.url"),
-        poolclass=pool.NullPool,
-        connect_args=connect_args,
+    engine = create_db_engine(
+        postgres_config,
+        pool_pre_ping=False,
+        poolclass=NullPool,
     )
     try:
         with engine.connect() as connection:
