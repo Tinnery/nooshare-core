@@ -49,20 +49,22 @@ def _admin_url(dbname: str) -> str:
 
 
 def _warehouse_pg_env(dbname: str) -> dict[str, str]:
-    """Bridge WAREHOUSE_TEST_PG_* to the warehouse_pg_* env the alembic subprocess reads.
-
-    Without this the subprocess falls back to the warehouse config defaults
-    (travis@127.0.0.1:5432) and connects to the wrong server/role. The defaults
-    here match those, so a local run without WAREHOUSE_TEST_PG_* is unchanged.
-    """
-    return {
+    """Build the child-process environment for this disposable test database."""
+    env = {
         **os.environ,
-        "warehouse_pg_database": dbname,
-        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
-        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        "NOOSHARE_ENV": "test",
+        "NOOSHARE_TEST_DATABASE": dbname,
+        "PGHOST": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "PGPORT": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "PGUSER": os.environ.get("WAREHOUSE_TEST_PG_USER", "nooshare"),
+        "PGPASSWORD": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
     }
+    # Keep Core's explicit target authoritative; discard retired selectors.
+    env.pop("PGDATABASE", None)
+    for key in tuple(env):
+        if key.startswith("warehouse_pg_"):
+            env.pop(key)
+    return env
 
 
 def _pg_available() -> bool:
@@ -89,7 +91,7 @@ def _alembic(dbname: str, *args: str) -> None:
 
 @pytest.fixture
 def disposable_db():
-    name = f"nooshare_universe_migtest_{uuid.uuid4().hex[:8]}"
+    name = f"nooshare_test_core_universe_mig_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{name}"')
     try:
@@ -370,18 +372,16 @@ def test_downgrade_removes_exactly_the_universe_objects(disposable_db: str) -> N
     assert function_gone == 0
 
 
-# --- the offline path nooshare_dev actually needs --------------------------
+# --- the offline SQL path --------------------------------------------------
 
 
 def _alembic_offline_sql(from_rev: str, to_rev: str) -> str:
     """Render a revision range as SQL, minus the ledger statements.
 
-    ``nooshare_dev`` carries no ``public.warehouse_alembic_version`` table, so
-    additive revisions are applied out-of-band as
-    ``alembic upgrade A:B --sql | grep -v warehouse_alembic_version | psql``.
-    This reproduces exactly that pipeline.
+    Offline rendering does not connect to a database. The test target still uses
+    Core's explicit disposable-database namespace so configuration is validated.
     """
-    env = {**os.environ, "warehouse_pg_database": "offline_render_target"}
+    env = _warehouse_pg_env("nooshare_test_offline_render_target")
     completed = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", f"{from_rev}:{to_rev}", "--sql"],
         cwd=REPO_ROOT,
@@ -404,20 +404,19 @@ def test_the_offline_sql_path_applies_and_the_trigger_still_fires() -> None:
     ``alembic --sql``; PL/pgSQL then reads ``%%`` as a literal percent, the
     function compiles, and the failure only appears when the trigger fires
     ("too many parameters specified for RAISE"). The online-path tests above
-    cannot see this, and the online path is not the one nooshare_dev uses.
+    cannot see this, and the online path is not the one disposable database uses.
     """
     script = _alembic_offline_sql(
         "0012_evaluation_content_hash", "0013_universe_dataset"
     )
     assert "%%" not in script, "offline rendering escaped a RAISE placeholder"
 
-    name = f"nooshare_universe_offline_{uuid.uuid4().hex[:8]}"
+    name = f"nooshare_test_core_universe_offline_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     admin.execute(f'CREATE DATABASE "{name}"')
     try:
         with psycopg.connect(_admin_url(name), autocommit=True) as conn:
-            # nooshare_dev already carries strategy_lab (earlier revisions created
-            # it); this revision is additive and does not create schemas.
+            # This isolated database is prepared to test the additive revision.
             conn.execute("CREATE SCHEMA IF NOT EXISTS strategy_lab")
             conn.execute(script)
 
@@ -442,7 +441,7 @@ def test_the_offline_sql_path_applies_and_the_trigger_still_fires() -> None:
 
 def test_the_offline_downgrade_script_is_renderable() -> None:
     """The recovery path must exist as SQL too, not only as an online downgrade."""
-    env = {**os.environ, "warehouse_pg_database": "offline_render_target"}
+    env = _warehouse_pg_env("nooshare_test_offline_render_target")
     completed = subprocess.run(
         [
             sys.executable, "-m", "alembic", "downgrade",
