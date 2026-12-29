@@ -126,18 +126,18 @@ def test_issue_title_runtime_environment_and_database_must_match(
 
 
 @pytest.mark.parametrize(
-    "request",
+    "payload",
     [
         {"mode": "write", "commit": False},
         {"mode": "read", "commit": True},
     ],
 )
-def test_audit_issue_rejects_every_non_read_only_request(request):
+def test_audit_issue_rejects_every_non_read_only_request(payload):
     config = PostgresConfig(environment="audit", audit_database="nooshare_stable")
     with pytest.raises(ExecutionError) as error:
         validate_issue_target(
             "[pro-pg-audit:stable]",
-            request,
+            payload,
             config,
             audit_only_flag="1",
         )
