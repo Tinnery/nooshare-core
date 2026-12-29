@@ -63,10 +63,13 @@ class PostgresConfig(BaseSettings):
             if not self.database.startswith(TEST_DATABASE_PREFIX) or self.database == TEST_DATABASE_PREFIX:
                 raise ValueError(f"test environment requires an explicit non-empty {TEST_DATABASE_PREFIX!r} database")
         elif self.environment == "audit":
-            if self.database:
-                raise ValueError("NOOSHARE_TEST_DATABASE is not valid for NOOSHARE_ENV='audit'")
             if self.audit_database not in AUDIT_DATABASES:
                 raise ValueError("audit environment requires an explicit allowlisted NOOSHARE_AUDIT_DATABASE")
+            # Pydantic revalidates nested BaseSettings defaults. On that pass,
+            # database already contains the normalized audit target; accept only
+            # that exact value and reject any conflicting test-database override.
+            if self.database and self.database != self.audit_database:
+                raise ValueError("NOOSHARE_TEST_DATABASE cannot override the audit database target")
             self.database = self.audit_database
         if not self.database:
             raise ValueError("PostgreSQL database target is not configured")
