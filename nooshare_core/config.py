@@ -18,7 +18,7 @@ TEST_DATABASE_PREFIX = "nooshare_test_"
 AUDIT_DATABASES = frozenset({"nooshare_stable", "nooshare_validation"})
 EXECUTOR_DATABASES = frozenset((*DATABASE_BY_ENV.values(), *AUDIT_DATABASES))
 EXPECTED_DATABASE = DEV_DATABASE
-"""The GitHub Actions executor is restricted to the development database."""
+"""Default target for the legacy development-only execution entry point."""
 """Legacy name for the unique primary database; runtime selection uses NOOSHARE_ENV."""
 
 EXPECTED_USER = "nooshare"
