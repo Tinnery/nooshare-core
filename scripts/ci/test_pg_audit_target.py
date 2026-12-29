@@ -10,6 +10,7 @@ from nooshare_core.config import (
     EXECUTOR_DATABASES,
     PRIMARY_DATABASE,
     PostgresConfig,
+    Settings,
 )
 from nooshare_core.warehouse.executor.issue_runner import (
     resolve_issue_target,
@@ -190,3 +191,21 @@ def test_audit_database_engine_rejects_all_write_statements():
                 connection.exec_driver_sql("INSERT INTO blocked_audit_write (id) VALUES (1)")
     finally:
         engine.dispose()
+
+
+def test_audit_settings_load_through_nested_core_settings(monkeypatch):
+    monkeypatch.setenv("NOOSHARE_ENV", "audit")
+    monkeypatch.setenv("NOOSHARE_AUDIT_DATABASE", "nooshare_stable")
+    monkeypatch.delenv("NOOSHARE_TEST_DATABASE", raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.postgres.environment == "audit"
+    assert settings.postgres.database == "nooshare_stable"
+    assert settings.postgres.migration_write_is_authorized is False
+
+
+def test_audit_nested_settings_reject_conflicting_test_target(monkeypatch):
+    monkeypatch.setenv("NOOSHARE_ENV", "audit")
+    monkeypatch.setenv("NOOSHARE_AUDIT_DATABASE", "nooshare_stable")
+    monkeypatch.setenv("NOOSHARE_TEST_DATABASE", "nooshare_test_wrong")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
