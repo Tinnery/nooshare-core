@@ -2,6 +2,7 @@
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import create_engine
 
 from nooshare_core.config import (
     AUDIT_DATABASES,
@@ -18,6 +19,8 @@ from nooshare_core.warehouse.executor.request_execution import (
     ExecutionError,
     validate_execution_database_target,
 )
+from nooshare_core.warehouse.database.engine import _install_database_guards
+from nooshare_core.warehouse.database.exceptions import DatabaseConfigurationError
 
 
 @pytest.mark.parametrize(
@@ -172,3 +175,18 @@ def test_issue_title_allowlist_rejects_unregistered_targets():
     with pytest.raises(ExecutionError) as error:
         resolve_issue_target("[pro-pg-audit:prod]")
     assert error.value.code == "REQUEST_TITLE_NOT_AUTHORIZED"
+
+
+def test_audit_database_engine_rejects_all_write_statements():
+    config = PostgresConfig(environment="audit", audit_database="nooshare_stable")
+    engine = create_engine("sqlite://")
+    _install_database_guards(engine, config)
+    try:
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+            with pytest.raises(DatabaseConfigurationError):
+                connection.exec_driver_sql("CREATE TABLE blocked_audit_write (id INTEGER)")
+            with pytest.raises(DatabaseConfigurationError):
+                connection.exec_driver_sql("INSERT INTO blocked_audit_write (id) VALUES (1)")
+    finally:
+        engine.dispose()
