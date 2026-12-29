@@ -6,7 +6,7 @@ Runs only against a uniquely named disposable database. It proves:
 - Alembic's independent ledger remains pinned to public through upgrade/downgrade;
 - downgrading to the end of the Market baseline removes only later domain objects.
 
-Never point this test at nooshare_dev / nooshare_validation / nooshare_stable.
+Never point this test at either long-lived database (nooshare_dev / nooshare).
 """
 
 from __future__ import annotations
@@ -24,6 +24,17 @@ from psycopg.conninfo import make_conninfo
 from nooshare_core.warehouse.schema import Base
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# These migration lifecycle tests require the disposable PostgreSQL service.
+# The standard CI checks job has no database; only the dedicated integration
+# job sets NOOSHARE_RUN_LOCAL_DB_TESTS=1 and WAREHOUSE_TEST_PG_* explicitly.
+pytestmark = [
+    pytest.mark.integration_local,
+    pytest.mark.skipif(
+        os.getenv("NOOSHARE_RUN_LOCAL_DB_TESTS") != "1",
+        reason="requires the isolated PostgreSQL integration job",
+    ),
+]
 AUTHORIZED_SCHEMAS = ("market", "strategy_lab", "backtest", "tong", "ju")
 P0_TABLES = {
     "strategy_lab.strategy_run",
@@ -36,12 +47,28 @@ HEAD_REVISION = "0021_core_shape_parity"
 
 
 def _admin_url(dbname: str) -> str:
+    """Build a connection string only for the explicit local CI test service."""
+    if os.getenv("NOOSHARE_RUN_LOCAL_DB_TESTS") != "1":
+        raise RuntimeError("Migration lifecycle tests require NOOSHARE_RUN_LOCAL_DB_TESTS=1")
+
+    host = os.getenv("WAREHOUSE_TEST_PG_HOST", "")
+    if host not in {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("Migration lifecycle tests require an explicitly configured localhost PostgreSQL service")
+    port = os.getenv("WAREHOUSE_TEST_PG_PORT", "")
+    user = os.getenv("WAREHOUSE_TEST_PG_USER", "")
+    password = os.getenv("WAREHOUSE_TEST_PG_PASSWORD", "")
+    if not port or not user or not password:
+        raise RuntimeError("WAREHOUSE_TEST_PG_PORT/USER/PASSWORD must be explicitly configured")
+
+    if dbname != "postgres" and not dbname.startswith("nooshare_test_core_"):
+        raise ValueError("Migration lifecycle tests may connect only to postgres admin DB or nooshare_test_core_* targets")
+
     return make_conninfo(
-        host=os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        port=os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        host=host,
+        port=port,
         dbname=dbname,
-        user=os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        password=os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        user=user,
+        password=password,
     )
 
 
@@ -92,12 +119,19 @@ def _columns(conn) -> dict[str, set[str]]:
 def _alembic(dbname: str, *args: str) -> None:
     env = {
         **os.environ,
-        "warehouse_pg_database": dbname,
-        "warehouse_pg_host": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
-        "warehouse_pg_port": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
-        "warehouse_pg_user": os.environ.get("WAREHOUSE_TEST_PG_USER", "travis"),
-        "warehouse_pg_password": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
+        "NOOSHARE_ENV": "test",
+        "NOOSHARE_TEST_DATABASE": dbname,
+        "PGHOST": os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1"),
+        "PGPORT": os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432"),
+        "PGUSER": os.environ.get("WAREHOUSE_TEST_PG_USER", "nooshare"),
+        "PGPASSWORD": os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", ""),
     }
+    # This subprocess explicitly selects the disposable test DB; discard any
+    # inherited legacy target selector rather than allowing ambiguity.
+    env.pop("PGDATABASE", None)
+    for key in tuple(env):
+        if key.startswith("warehouse_pg_"):
+            env.pop(key)
     subprocess.run(
         [sys.executable, "-m", "alembic", *args],
         cwd=REPO_ROOT,
@@ -119,7 +153,7 @@ def _identity(conn) -> tuple[str, int, str]:
 
 
 def test_p0_migration_upgrade_downgrade() -> None:
-    disp = f"nooshare_core.warehouse_migtest_{uuid.uuid4().hex[:12]}"
+    disp = f"nooshare_test_core_warehouse_mig_{uuid.uuid4().hex[:12]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     try:
         # The test creates a new database with a random identity and never
@@ -220,7 +254,7 @@ def test_experiment_variant_migration_lifecycle() -> None:
     from sqlalchemy import create_engine
     from sqlalchemy.engine import URL
 
-    disp = f"nooshare_core.warehouse_evtest_{uuid.uuid4().hex[:12]}"
+    disp = f"nooshare_test_core_experiment_variant_{uuid.uuid4().hex[:12]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     try:
         admin.execute(f'CREATE DATABASE "{disp}"')
@@ -615,7 +649,7 @@ def test_ju_schema_migration_lifecycle() -> None:
     import psycopg
     from psycopg.conninfo import make_conninfo
     
-    disp = f"nooshare_core.warehouse_jutest_{uuid.uuid4().hex[:12]}"
+    disp = f"nooshare_test_core_ju_schema_{uuid.uuid4().hex[:12]}"
     admin = psycopg.connect(_admin_url("postgres"), autocommit=True)
     try:
         admin.execute(f'CREATE DATABASE "{disp}"')
