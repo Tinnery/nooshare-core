@@ -9,7 +9,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
-from nooshare_core.config import EXPECTED_DATABASE, EXPECTED_USER
+from nooshare_core.config import EXECUTOR_DATABASES, EXPECTED_DATABASE, EXPECTED_USER
 from nooshare_core.warehouse.executor.errors import ExecutorCodedError
 
 
@@ -33,6 +33,13 @@ WHERE role.rolname = current_user
 
 class ExecutionError(ExecutorCodedError):
     """An execution failure safe to return after encryption."""
+
+
+def validate_execution_database_target(database: str) -> str:
+    """Accept only the finite DEV, primary, and explicitly audited legacy targets."""
+    if database not in EXECUTOR_DATABASES:
+        raise ExecutionError("UNSUPPORTED_DATABASE_TARGET")
+    return database
 
 
 def validate_request(request: dict[str, Any]) -> dict[str, Any]:
@@ -87,7 +94,9 @@ def execute_request(
     connection_config: dict[str, Any],
     request: dict[str, Any],
     statement_type: str,
+    expected_database: str = EXPECTED_DATABASE,
 ) -> dict[str, Any]:
+    expected_database = validate_execution_database_target(expected_database)
     mode = request["mode"]
     read_only = mode == "read"
     options = (
@@ -116,7 +125,7 @@ def execute_request(
         if identity_row is None:
             raise ExecutionError("DATABASE_ROLE_NOT_FOUND")
         identity = dict(identity_row)
-        if identity["database"] != EXPECTED_DATABASE:
+        if identity["database"] != expected_database:
             raise ExecutionError("UNEXPECTED_DATABASE")
         if identity["current_user"] != EXPECTED_USER or identity["session_user"] != EXPECTED_USER:
             raise ExecutionError("UNEXPECTED_DATABASE_ROLE")
