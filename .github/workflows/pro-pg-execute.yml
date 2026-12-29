@@ -7,6 +7,7 @@ on:
       - '.github/workflows/pro-pg-execute.yml'
       - 'nooshare_core/config.py'
       - 'nooshare_core/warehouse/executor/**'
+      - 'tests/test_pg_audit_target.py'
   issues:
     types: [opened]
 
@@ -37,7 +38,11 @@ jobs:
             'cryptography>=43,<47' \
             'sqlglot>=27,<31' \
             'pydantic>=2.0' \
-            'pydantic-settings>=2.0'
+            'pydantic-settings>=2.0' \
+            'pytest>=8,<9'
+
+      - name: Test explicit database audit targets
+        run: python -m pytest -q tests/test_pg_audit_target.py
 
       - name: Import encrypted executor
         run: python -c "from nooshare_core.warehouse.executor.issue_runner import main; assert callable(main)"
@@ -47,7 +52,13 @@ jobs:
       github.event_name == 'issues' &&
       github.event.action == 'opened' &&
       github.event.issue.user.login == 'Tinnery' &&
-      startsWith(github.event.issue.title, '[pro-pg-execute]')
+      (
+        startsWith(github.event.issue.title, '[pro-pg-execute]') ||
+        contains(
+          fromJSON('["[pro-pg-audit:primary]","[pro-pg-audit:stable]","[pro-pg-audit:validation]"]'),
+          github.event.issue.title
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -92,7 +103,9 @@ jobs:
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
-          NOOSHARE_ENV: dev
+          NOOSHARE_ENV: ${{ github.event.issue.title == '[pro-pg-audit:primary]' && 'primary' || (contains(fromJSON('["[pro-pg-audit:stable]","[pro-pg-audit:validation]"]'), github.event.issue.title) && 'audit' || 'dev') }}
+          NOOSHARE_AUDIT_DATABASE: ${{ github.event.issue.title == '[pro-pg-audit:stable]' && 'nooshare_stable' || (github.event.issue.title == '[pro-pg-audit:validation]' && 'nooshare_validation' || '') }}
+          NOOSHARE_AUDIT_ONLY: ${{ startsWith(github.event.issue.title, '[pro-pg-audit:') && '1' || '0' }}
           RUNNER_TEMP: ${{ runner.temp }}
         run: python -m nooshare_core.warehouse.executor.issue_runner
 
