@@ -15,6 +15,8 @@ DEV_DATABASE = "nooshare_dev"
 PRIMARY_DATABASE = "nooshare"
 DATABASE_BY_ENV = {"dev": DEV_DATABASE, "primary": PRIMARY_DATABASE}
 TEST_DATABASE_PREFIX = "nooshare_test_"
+AUDIT_DATABASES = frozenset({"nooshare_stable", "nooshare_validation"})
+EXECUTOR_DATABASES = frozenset((*DATABASE_BY_ENV.values(), *AUDIT_DATABASES))
 EXPECTED_DATABASE = DEV_DATABASE
 """The GitHub Actions executor is restricted to the development database."""
 """Legacy name for the unique primary database; runtime selection uses NOOSHARE_ENV."""
@@ -33,12 +35,13 @@ class PostgresConfig(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="", populate_by_name=True)
 
-    environment: Literal["dev", "primary", "test"] = Field(validation_alias="NOOSHARE_ENV")
+    environment: Literal["dev", "primary", "test", "audit"] = Field(validation_alias="NOOSHARE_ENV")
     host: str = Field(default="localhost", validation_alias="PGHOST")
     port: int = Field(default=5432, validation_alias="PGPORT")
     user: str = Field(default="nooshare", validation_alias="PGUSER")
     password: str = Field(default="", validation_alias="PGPASSWORD", repr=False)
     database: str = Field(default="", validation_alias="NOOSHARE_TEST_DATABASE")
+    audit_database: str = Field(default="", validation_alias="NOOSHARE_AUDIT_DATABASE", repr=False)
     connect_timeout: int = Field(default=10, validation_alias="PGCONNECT_TIMEOUT")
     primary_write_authorized: bool = Field(default=False, validation_alias="NOOSHARE_PRIMARY_WRITE_AUTHORIZED")
     primary_write_confirmation: str = Field(default="", validation_alias="NOOSHARE_CONFIRM_PRIMARY_WRITE", repr=False)
@@ -51,10 +54,20 @@ class PostgresConfig(BaseSettings):
             expected = DATABASE_BY_ENV[self.environment]
             if self.database and self.database != expected:
                 raise ValueError(f"NOOSHARE_ENV={self.environment!r} selects {expected!r}; database override is not allowed")
+            if self.audit_database:
+                raise ValueError("NOOSHARE_AUDIT_DATABASE is only valid for NOOSHARE_ENV='audit'")
             self.database = expected
         elif self.environment == "test":
-            if not self.database.startswith(TEST_DATABASE_PREFIX):
-                raise ValueError(f"test environment requires an explicit {TEST_DATABASE_PREFIX!r} database")
+            if self.audit_database:
+                raise ValueError("NOOSHARE_AUDIT_DATABASE is not valid for NOOSHARE_ENV='test'")
+            if not self.database.startswith(TEST_DATABASE_PREFIX) or self.database == TEST_DATABASE_PREFIX:
+                raise ValueError(f"test environment requires an explicit non-empty {TEST_DATABASE_PREFIX!r} database")
+        elif self.environment == "audit":
+            if self.database:
+                raise ValueError("NOOSHARE_TEST_DATABASE is not valid for NOOSHARE_ENV='audit'")
+            if self.audit_database not in AUDIT_DATABASES:
+                raise ValueError("audit environment requires an explicit allowlisted NOOSHARE_AUDIT_DATABASE")
+            self.database = self.audit_database
         if not self.database:
             raise ValueError("PostgreSQL database target is not configured")
         return self
@@ -78,7 +91,9 @@ class PostgresConfig(BaseSettings):
             return True
         if self.environment == "dev":
             return self.dev_ddl_is_authorized
-        return self.primary_write_is_authorized
+        if self.environment == "primary":
+            return self.primary_write_is_authorized
+        return False
 
     @property
     def dsn(self) -> str:
