@@ -30,6 +30,9 @@ def _install_database_guards(engine: Engine, postgres: PostgresConfig) -> None:
         def verify_connected_database(dbapi_connection, connection_record):
             cursor = dbapi_connection.cursor()
             try:
+                if postgres.environment == "audit":
+                    cursor.execute("SET SESSION default_transaction_read_only = on")
+                    dbapi_connection.commit()
                 cursor.execute("SELECT current_database()")
                 actual = cursor.fetchone()[0]
             finally:
@@ -43,6 +46,15 @@ def _install_database_guards(engine: Engine, postgres: PostgresConfig) -> None:
     @event.listens_for(engine, "before_cursor_execute")
     def guard_database_write(connection, cursor, statement, parameters, context, executemany):
         normalized = statement.strip().rstrip(";").strip().casefold()
+
+        if postgres.environment == "audit":
+            try:
+                validate_read_sql(statement)
+                return
+            except Exception as exc:
+                raise DatabaseConfigurationError(
+                    "Audit database connections are strictly read-only"
+                ) from exc
 
         if postgres.environment == "primary" and not postgres.primary_write_is_authorized:
             if normalized == "set transaction read only":
