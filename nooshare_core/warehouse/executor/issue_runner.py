@@ -10,7 +10,7 @@ from typing import Any
 
 import psycopg
 
-from nooshare_core.config import load_settings
+from nooshare_core.config import DEV_DATABASE, PRIMARY_DATABASE, PostgresConfig, load_settings
 from nooshare_core.warehouse.executor.request_execution import ExecutionError, execute_request, validate_request
 from nooshare_core.warehouse.executor.request_crypto import (
     RequestCryptoError,
@@ -20,6 +20,42 @@ from nooshare_core.warehouse.executor.request_crypto import (
     decrypt_request,
 )
 from nooshare_core.warehouse.executor.sql_policy import SQLPolicyError, validate_sql
+
+
+AUDIT_ISSUE_TARGETS = {
+    "[pro-pg-audit:primary]": ("primary", PRIMARY_DATABASE),
+    "[pro-pg-audit:stable]": ("audit", "nooshare_stable"),
+    "[pro-pg-audit:validation]": ("audit", "nooshare_validation"),
+}
+
+
+def resolve_issue_target(title: str) -> tuple[str, str, bool]:
+    """Resolve an exact issue title to one supported database target."""
+    if title.startswith("[pro-pg-execute]"):
+        return "dev", DEV_DATABASE, False
+    target = AUDIT_ISSUE_TARGETS.get(title)
+    if target is None:
+        raise ExecutionError("REQUEST_TITLE_NOT_AUTHORIZED")
+    return target[0], target[1], True
+
+
+def validate_issue_target(
+    title: str,
+    request: dict[str, Any],
+    postgres: PostgresConfig,
+    *,
+    audit_only_flag: str | None = None,
+) -> None:
+    """Bind the owner issue title, runtime selector, and exact database identity."""
+    expected_environment, expected_database, audit_only = resolve_issue_target(title)
+    if postgres.environment != expected_environment or postgres.database != expected_database:
+        raise ExecutionError("ISSUE_DATABASE_TARGET_MISMATCH")
+    expected_flag = "1" if audit_only else "0"
+    observed_flag = audit_only_flag if audit_only_flag is not None else os.environ.get("NOOSHARE_AUDIT_ONLY", "0")
+    if observed_flag != expected_flag:
+        raise ExecutionError("ISSUE_AUDIT_MODE_MISMATCH")
+    if audit_only and (request.get("mode") != "read" or request.get("commit", False)):
+        raise ExecutionError("AUDIT_REQUEST_MUST_BE_READ_ONLY")
 
 
 def _safe_event() -> dict[str, Any]:
@@ -32,7 +68,8 @@ def _safe_event() -> dict[str, Any]:
         raise ValueError("OWNER_ISSUE_EVENT_REQUIRED")
     if (issue.get("user") or {}).get("login") != "Tinnery":
         raise ValueError("REQUEST_ACTOR_NOT_AUTHORIZED")
-    if not str(issue.get("title", "")).startswith("[pro-pg-execute]"):
+    title = str(issue.get("title", ""))
+    if not title.startswith("[pro-pg-execute]") and title not in AUDIT_ISSUE_TARGETS:
         raise ValueError("REQUEST_TITLE_NOT_AUTHORIZED")
     return issue
 
@@ -66,8 +103,15 @@ def main() -> int:
         request_id = request["request_id"]
         statement = validate_sql(request["sql"], request["mode"])
 
-        connection_config = load_settings().postgres.psycopg_kwargs()
-        result = execute_request(connection_config, request, statement["statement_type"])
+        postgres = load_settings().postgres
+        validate_issue_target(str(issue.get("title", "")), request, postgres)
+        connection_config = postgres.psycopg_kwargs()
+        result = execute_request(
+            connection_config,
+            request,
+            statement["statement_type"],
+            expected_database=postgres.database,
+        )
         result_bytes = encrypt_result(result, result_public_key_b64)
         result_path.write_bytes(result_bytes)
         encrypted_result = True
