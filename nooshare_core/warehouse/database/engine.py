@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import Engine, create_engine, event, inspect as sqlalchemy_inspect
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.pool import Pool
 
 from nooshare_core.config import PostgresConfig, load_settings
 
@@ -78,6 +79,7 @@ def create_db_engine(
     *,
     echo: bool = False,
     pool_pre_ping: bool = True,
+    poolclass: type[Pool] | None = None,
 ) -> Engine:
     """Create a SQLAlchemy Engine from the unified PostgreSQL configuration."""
     postgres = config or load_settings().postgres
@@ -89,12 +91,14 @@ def create_db_engine(
     if postgres.connect_timeout > 0:
         connect_args["connect_timeout"] = postgres.connect_timeout
     try:
-        engine = create_engine(
-            postgres.sqlalchemy_url(),
-            echo=echo,
-            pool_pre_ping=pool_pre_ping,
-            connect_args=connect_args,
-        )
+        engine_kwargs: dict[str, Any] = {
+            "echo": echo,
+            "pool_pre_ping": pool_pre_ping,
+            "connect_args": connect_args,
+        }
+        if poolclass is not None:
+            engine_kwargs["poolclass"] = poolclass
+        engine = create_engine(postgres.sqlalchemy_url(), **engine_kwargs)
         _install_database_guards(engine, postgres)
         return engine
     except SQLAlchemyError as exc:
