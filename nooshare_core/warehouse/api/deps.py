@@ -2,13 +2,18 @@
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from nooshare_core.warehouse.config import get_settings
+from nooshare_core.config import load_settings
+from nooshare_core.warehouse.database.engine import create_db_engine
 
-_settings = get_settings()
-_engine = create_engine(_settings.database_url, pool_pre_ping=True)
+
+def _create_api_engine():
+    """Build the API engine through Core's guarded PostgreSQL configuration."""
+    return create_db_engine(load_settings().postgres, pool_pre_ping=True)
+
+
+_engine = _create_api_engine()
 _SessionLocal = sessionmaker(bind=_engine, autocommit=False, autoflush=False)
 
 
