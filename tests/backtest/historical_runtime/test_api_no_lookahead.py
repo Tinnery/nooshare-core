@@ -130,3 +130,42 @@ def test_multi_listing_streaming_fingerprint_matches_legacy_json_digest(five_day
 def test_daily_bar_store_iterator_matches_existing_materialized_order(five_day_clock):
     bars = five_day_clock.bar_store.all_bars()
     assert list(five_day_clock.bar_store.iter_bars()) == bars
+
+
+def test_multi_listing_fingerprint_excludes_bars_outside_the_session_universe(five_day_clock):
+    from nooshare_core.backtest.historical_runtime.api import MultiListingSession
+    from nooshare_core.backtest.historical_runtime.clock import DailyBarStore, DailyClock
+    from nooshare_core.backtest.historical_runtime.universe import Universe
+    from tests.backtest.builders.trusted_clock_factory import seal_test_clock
+    from tests.backtest.historical_runtime.conftest import FIVE_DAY_PRICES, build_clock
+
+    other_clock = build_clock(
+        FIVE_DAY_PRICES,
+        listing_id="000002.SZ",
+        trading_days=list(FIVE_DAY_PRICES),
+    )
+    combined_clock = seal_test_clock(
+        DailyClock(
+            calendar=five_day_clock.calendar,
+            bar_store=DailyBarStore(
+                bars=[
+                    *five_day_clock.bar_store.all_bars(),
+                    *other_clock.bar_store.all_bars(),
+                ]
+            ),
+            source_product="unknown",
+            calendar_source="official",
+        )
+    )
+    session = MultiListingSession(
+        clock=combined_clock,
+        universe=Universe.of((LISTING,)),
+        start_date=START,
+        end_date=END,
+    )
+    expected = open_historical_session(five_day_clock, LISTING, START, END).input_fingerprint()
+    actual = session.input_fingerprint()
+
+    assert actual.row_count == 5
+    assert actual.date_range == (START, END)
+    assert actual.content_hash == expected.content_hash
