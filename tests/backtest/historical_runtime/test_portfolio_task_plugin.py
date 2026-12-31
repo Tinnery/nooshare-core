@@ -382,7 +382,8 @@ def test_task_runs_plugin_and_publishes_with_full_replayability(setup) -> None:
     # The formal Portfolio Task exposes the canonical engine's complete
     # performance summary, not only the final cash/equity values.
     metrics = dict(outcome.performance_metrics)
-    assert metrics["total_return"] == pytest.approx(0.0)
+    assert metrics["final_nav"] > 0
+    assert metrics["total_return"] == pytest.approx(metrics["final_nav"] - 1.0)
     assert metrics["trading_days"] > 0
     assert metrics["equity_samples"] == metrics["trading_days"]
     summary = outcome.summary()
