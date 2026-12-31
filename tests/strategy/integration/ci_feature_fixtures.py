@@ -81,8 +81,26 @@ def zscore_for(listing_id: uuid.UUID, day: date) -> float | None:
 
 
 def install(conn) -> None:
-    """Insert the fixture listings, bars and feature rows (idempotent)."""
+    """Install the test-only consumer contract and deterministic feature rows.
+
+    This table is deliberately only the published read shape consumed by Core's
+    FeatureReader. Production schema, migrations and producer ownership remain
+    in nooshare-indicators; Core CI must not copy or claim that DDL.
+    """
     cur = conn.cursor()
+    cur.execute("CREATE SCHEMA IF NOT EXISTS indicators")
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS indicators.listing_zscore (
+            listing_id UUID NOT NULL,
+            trade_date DATE NOT NULL,
+            period INTEGER NOT NULL CHECK (period > 0),
+            close_zscore NUMERIC,
+            volume_zscore NUMERIC,
+            PRIMARY KEY (listing_id, trade_date, period)
+        )
+        """
+    )
     for listing_id in LISTINGS:
         cur.execute(
             """
