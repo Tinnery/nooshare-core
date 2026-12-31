@@ -337,7 +337,15 @@ class ZScoreTopNThesis(Thesis):
         return context.trading_days_since(last_entry) <= self.params.cooldown_days
 
     def restore_state(self, state: Mapping[str, object]) -> None:
-        """Restore cooldown state from an explicit historical Signal Dataset."""
+        """Restore strategy state from an explicit historical Signal Dataset.
+        
+        Restores:
+        - last_entry: cooldown tracking per listing
+        - previous_selection: current target set
+        - entry_prices: stop-loss tracking (NEW)
+        - entry_dates: hold_days tracking (NEW)
+        - zscore_history: verification window tracking (NEW)
+        """
         last_entry = state.get("last_entry", {})
         previous = state.get("previous_selection", [])
         if not isinstance(last_entry, Mapping):
@@ -357,6 +365,33 @@ class ZScoreTopNThesis(Thesis):
             for rank, listing_id in enumerate(sorted(self._previous_selection), start=1)
         }
         self._previous_rows = dict(self._initial_previous_rows)
+        
+        # Restore entry prices for stop-loss tracking
+        entry_prices_raw = state.get("entry_prices", {})
+        if isinstance(entry_prices_raw, Mapping):
+            self._entry_prices = {str(k): float(v) for k, v in entry_prices_raw.items()}
+        else:
+            self._entry_prices = {}
+        
+        # Restore entry dates for hold_days tracking
+        entry_dates_raw = state.get("entry_dates", {})
+        if isinstance(entry_dates_raw, Mapping):
+            self._entry_dates = {
+                str(k): date.fromisoformat(str(v)) 
+                for k, v in entry_dates_raw.items()
+            }
+        else:
+            self._entry_dates = {}
+        
+        # Restore zscore history for verification window
+        zscore_history_raw = state.get("zscore_history", {})
+        if isinstance(zscore_history_raw, Mapping):
+            self._zscore_history = {
+                str(k): list(v) if isinstance(v, (list, tuple)) else []
+                for k, v in zscore_history_raw.items()
+            }
+        else:
+            self._zscore_history = {}
 
     def calendar_coverage_start(self) -> date | None:
         """Earliest trading-calendar date this instance's restored state needs.
@@ -373,9 +408,24 @@ class ZScoreTopNThesis(Thesis):
             return None
         return min(self._last_entry.values())
 
-    def state_snapshot(self) -> dict[str, str]:
-        """Serializable copy of the last published ENTRY per listing."""
+    def state_snapshot(self) -> dict[str, object]:
+        """Serializable copy of the strategy state for cross-run continuity.
+        
+        Saves:
+        - last_entry: cooldown tracking per listing
+        - entry_prices: stop-loss tracking
+        - entry_dates: hold_days tracking
+        - zscore_history: verification window tracking
+        """
         return {
-            listing_id: day.isoformat()
-            for listing_id, day in sorted(self._last_entry.items())
+            "last_entry": {
+                listing_id: day.isoformat()
+                for listing_id, day in sorted(self._last_entry.items())
+            },
+            "entry_prices": dict(self._entry_prices),
+            "entry_dates": {
+                listing_id: d.isoformat() 
+                for listing_id, d in self._entry_dates.items()
+            },
+            "zscore_history": dict(self._zscore_history),
         }

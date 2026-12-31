@@ -24,8 +24,6 @@ from dataclasses import dataclass
 from dataclasses import fields as dataclass_fields
 from typing import Any, Literal
 
-from nooshare_core.strategy.theses.change_point_onset.params import ChangePointOnsetParams
-from nooshare_core.strategy.theses.change_point_onset.plugin import ChangePointOnsetThesis
 from nooshare_core.strategy.theses.first_volume.params import FirstVolumeParams
 from nooshare_core.strategy.theses.first_volume.plugin import FirstVolumeThesis
 from nooshare_core.strategy.theses.sma.params import SmaCrossParams
@@ -35,8 +33,6 @@ from nooshare_core.strategy.theses.zscore.params import ZScoreParams
 from nooshare_core.strategy.theses.zscore.plugin import ZScoreThesis
 from nooshare_core.strategy.theses.zscore_topn.params import ZScoreTopNParams
 from nooshare_core.strategy.theses.zscore_topn.thesis import ZScoreTopNThesis
-from nooshare_core.strategy.theses.zscore_activity_price.params import ZScoreActivityPriceParams
-from nooshare_core.strategy.theses.zscore_activity_price.plugin import ZScoreActivityPriceThesis
 
 InputMode = Literal["market", "feature"]
 
@@ -125,24 +121,6 @@ _SPECS: tuple[ThesisSpec, ...] = (
         produces_exits=True,
         params_type=ZScoreTopNParams,
         factory=ZScoreTopNThesis,
-    ),
-    ThesisSpec(
-        plugin_id=ChangePointOnsetThesis.PLUGIN_ID,
-        name=ChangePointOnsetThesis.NAME,
-        plugin_version=ChangePointOnsetThesis.PLUGIN_VERSION,
-        input_mode="feature",
-        produces_exits=False,
-        params_type=ChangePointOnsetParams,
-        factory=ChangePointOnsetThesis,
-    ),
-    ThesisSpec(
-        plugin_id=ZScoreActivityPriceThesis.PLUGIN_ID,
-        name=ZScoreActivityPriceThesis.NAME,
-        plugin_version=ZScoreActivityPriceThesis.PLUGIN_VERSION,
-        input_mode="feature",
-        produces_exits=False,
-        params_type=ZScoreActivityPriceParams,
-        factory=ZScoreActivityPriceThesis,
     ),
     ThesisSpec(
         plugin_id=FirstVolumeThesis.PLUGIN_ID,
