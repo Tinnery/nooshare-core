@@ -295,8 +295,11 @@ def _readback(db: Database, backtest_run_id: str) -> dict[str, Any] | None:
     strategy_run = _row_dict(
         db,
         """
-        SELECT strategy_run_id, plugin_id, start_date::text AS start_date,
-               end_date::text AS end_date, identity_verification
+        SELECT strategy_run_id, plugin_id, plugin_version, identity_verification, status,
+               signal_dataset_schema_version AS schema_version,
+               signal_dataset_content_hash AS content_hash,
+               signal_dataset_row_count AS signal_row_count,
+               finished_at::text AS finished_at
         FROM strategy_lab.strategy_run
         WHERE strategy_run_id = :strategy_run_id
         """,
@@ -305,12 +308,19 @@ def _readback(db: Database, backtest_run_id: str) -> dict[str, Any] | None:
     signal_dataset = _row_dict(
         db,
         """
-        SELECT strategy_run_id, content_hash, row_count, schema_version
+        SELECT strategy_run_id, count(*)::bigint AS row_count,
+               min(schema_version) AS schema_version,
+               count(DISTINCT schema_version)::integer AS schema_version_count
         FROM strategy_lab.signal_dataset
         WHERE strategy_run_id = :strategy_run_id
+        GROUP BY strategy_run_id
         """,
         {"strategy_run_id": str(header["strategy_run_id"])},
     )
+    if int(signal_dataset["row_count"]) != int(strategy_run["signal_row_count"]):
+        raise RunnerPreflightError("StrategyRun signal row count differs from SignalDataset readback")
+    if int(signal_dataset["schema_version_count"]) != 1 or signal_dataset["schema_version"] != strategy_run["schema_version"]:
+        raise RunnerPreflightError("StrategyRun and SignalDataset schema versions do not match")
 
     return {
         "backtest_run": _jsonable(dict(header)),
