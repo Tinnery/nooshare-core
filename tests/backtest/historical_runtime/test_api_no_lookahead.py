@@ -163,7 +163,13 @@ def test_multi_listing_fingerprint_excludes_bars_outside_the_session_universe(fi
         start_date=START,
         end_date=END,
     )
-    expected = open_historical_session(five_day_clock, LISTING, START, END).input_fingerprint()
+    expected_session = MultiListingSession(
+        clock=five_day_clock,
+        universe=Universe.of((LISTING,)),
+        start_date=START,
+        end_date=END,
+    )
+    expected = expected_session.input_fingerprint()
     actual = session.input_fingerprint()
 
     assert actual.row_count == 5
