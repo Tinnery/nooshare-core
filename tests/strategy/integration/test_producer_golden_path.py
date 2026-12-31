@@ -47,7 +47,7 @@ from nooshare_core.strategy.tasks.generate_signal_run import (
     generate_signal_run,
 )
 from nooshare_core.strategy.theses import catalog
-from tests.strategy.integration.conftest import REPOS_ROOT, REQUIRE_DB
+from tests.strategy.integration.conftest import REPOS_ROOT, REQUIRE_INDICATORS
 
 TOPN = catalog.resolve("zscore-topn")
 LISTING_ID = uuid.UUID("a1a2a3a4-a5a6-47a8-9aaa-abacadaeafb0")
@@ -186,9 +186,11 @@ def producer_binary(tmp_path_factory) -> Path:
     go = shutil.which("go")
     if go is None or not (repo / "compute" / "indicators" / "go.mod").is_file():
         reason = f"Go toolchain or Indicators checkout unavailable ({repo})"
-        if REQUIRE_DB:
-            pytest.fail(f"BACKTEST_REQUIRE_DB=1 but {reason}")
-        pytest.skip(reason)
+        if REQUIRE_INDICATORS:
+            pytest.fail(f"NOOSHARE_REQUIRE_INDICATORS=1 but {reason}")
+        pytest.skip(
+            f"{reason}; this producer-owned integration is run in nooshare-indicators"
+        )
     output = tmp_path_factory.mktemp("producer") / "producer"
     completed = subprocess.run(
         [go, "build", "-o", str(output), "."],

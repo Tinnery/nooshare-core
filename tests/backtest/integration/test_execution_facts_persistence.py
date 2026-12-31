@@ -53,6 +53,16 @@ from tests.backtest.builders.validated_test_runners import FixtureCanonicalPortf
 # refused); nothing in this module connects at import time any more.
 from tests.backtest.integration.conftest import DB_URL
 
+# Only deliberate fact-tampering tests use the disposable CI database owner's
+# connection to bypass immutable-row triggers. The simulation/persistence path
+# and all digest verification continue to use the ordinary non-superuser DB_URL.
+_TAMPER_DB_URL = os.environ.get("BACKTEST_TEST_ADMIN_DATABASE_URL") or DB_URL
+
+
+def _tamper_connection():
+    return psycopg.connect(_TAMPER_DB_URL)
+
+
 SRUN = "srun-persistence-it"
 INITIAL_CASH = Decimal("100000")
 JAN02 = date(2024, 1, 2)
@@ -588,7 +598,7 @@ def test_db_fact_digest_passes_and_is_stable(published_run) -> None:
 
 def test_db_fact_digest_detects_a_changed_fill(published_run) -> None:
     run_id, _, _, _, _ = published_run
-    with psycopg.connect(DB_URL) as conn:
+    with _tamper_connection() as conn:
         conn.execute("SET session_replication_role = replica")
         original = conn.execute(
             "SELECT price FROM backtest.fill_event WHERE backtest_run_id = %s "
@@ -608,7 +618,7 @@ def test_db_fact_digest_detects_a_changed_fill(published_run) -> None:
         assert report.status == "FAIL"
         assert report.actual != report.expected
     finally:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "UPDATE backtest.fill_event SET price = %s "
@@ -623,7 +633,7 @@ def test_db_fact_digest_detects_a_changed_fill(published_run) -> None:
 
 def test_db_fact_digest_detects_a_changed_ledger(published_run) -> None:
     run_id, _, _, _, _ = published_run
-    with psycopg.connect(DB_URL) as conn:
+    with _tamper_connection() as conn:
         conn.execute("SET session_replication_role = replica")
         original = conn.execute(
             "SELECT cash_delta FROM backtest.cash_ledger "
@@ -641,7 +651,7 @@ def test_db_fact_digest_detects_a_changed_ledger(published_run) -> None:
     try:
         assert verify_db_fact_digest(DB_URL, run_id).status == "FAIL"
     finally:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "UPDATE backtest.cash_ledger SET cash_delta = %s "
@@ -658,7 +668,7 @@ def test_db_fact_digest_is_not_verifiable_without_a_manifest_digest(
     published_run,
 ) -> None:
     run_id, _, _, _, _ = published_run
-    with psycopg.connect(DB_URL) as conn:
+    with _tamper_connection() as conn:
         conn.execute("SET session_replication_role = replica")
         original = conn.execute(
             "SELECT manifest FROM backtest.run_manifest WHERE backtest_run_id = %s",
@@ -676,7 +686,7 @@ def test_db_fact_digest_is_not_verifiable_without_a_manifest_digest(
         report = verify_db_fact_digest(DB_URL, run_id)
         assert report.status == NOT_VERIFIABLE
     finally:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "UPDATE backtest.run_manifest SET manifest = %s "
@@ -700,7 +710,7 @@ def _publish_temporary_run() -> str:
 def test_db_fact_digest_detects_a_missing_event() -> None:
     run_id = _publish_temporary_run()
     try:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "DELETE FROM backtest.position_snapshot WHERE ctid = "
@@ -720,7 +730,7 @@ def test_db_fact_digest_detects_a_missing_event() -> None:
 def test_db_fact_digest_detects_a_changed_association() -> None:
     run_id = _publish_temporary_run()
     try:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "UPDATE backtest.fill_event SET trade_id = 'tampered-trade' "
@@ -738,7 +748,7 @@ def test_db_fact_digest_detects_a_changed_association() -> None:
 
 def test_db_fact_digest_detects_a_tampered_manifest_digest(published_run) -> None:
     run_id, _, _, _, _ = published_run
-    with psycopg.connect(DB_URL) as conn:
+    with _tamper_connection() as conn:
         conn.execute("SET session_replication_role = replica")
         original = conn.execute(
             "SELECT manifest FROM backtest.run_manifest WHERE backtest_run_id = %s",
@@ -756,7 +766,7 @@ def test_db_fact_digest_detects_a_tampered_manifest_digest(published_run) -> Non
         report = verify_db_fact_digest(DB_URL, run_id)
         assert report.status == "FAIL"
     finally:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "UPDATE backtest.run_manifest SET manifest = %s "
@@ -771,7 +781,7 @@ def test_db_fact_digest_detects_a_tampered_manifest_digest(published_run) -> Non
 def test_db_fact_digest_detects_an_extra_event() -> None:
     run_id = _publish_temporary_run()
     try:
-        with psycopg.connect(DB_URL) as conn:
+        with _tamper_connection() as conn:
             conn.execute("SET session_replication_role = replica")
             conn.execute(
                 "INSERT INTO backtest.execution_deviation "
