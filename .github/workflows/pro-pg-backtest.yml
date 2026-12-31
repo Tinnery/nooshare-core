@@ -1,0 +1,86 @@
+name: Pro PostgreSQL Historical Backtest
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pro-pg-backtest-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  historical-backtest:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.action == 'opened' &&
+      github.actor == 'Tinnery' &&
+      github.event.issue.user.login == 'Tinnery' &&
+      github.event.issue.title == '[pro-pg-backtest]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Validate Pro PostgreSQL password secret
+        env:
+          PRO_PG_PASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+        run: |
+          if [ -z "${PRO_PG_PASSWORD:-}" ]; then
+            echo "::error::PRO_PG_PASSWORD_SECRET_MISSING"
+            exit 1
+          fi
+
+      - name: Install Core runtime and development dependencies
+        run: uv sync --extra dev
+
+      - name: Compile the fixed Pro Backtest runner
+        run: uv run python -m py_compile scripts/ci/pro_backtest.py
+
+      - name: Build the existing stunnel client
+        run: bash scripts/ci/build_stunnel.sh
+
+      - name: Start Pro PostgreSQL tunnel
+        env:
+          STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
+          STUNNEL_HOST: ${{ secrets.STUNNEL_HOST }}
+        run: PYTHONPATH=. python scripts/ci/pro_tunnel.py start
+
+      - name: Run owner-authorized historical simulation
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          RUNNER_TEMP: ${{ runner.temp }}
+          NOOSHARE_ENV: dev
+          PGHOST: 127.0.0.1
+          PGPORT: "15432"
+          PGUSER: nooshare
+          PGPASSWORD: ${{ secrets.PRO_PG_PASSWORD }}
+        run: uv run python scripts/ci/pro_backtest.py
+
+      - name: Upload sanitized backtest and readback summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nooshare-pro-backtest-${{ github.event.issue.number }}
+          path: ${{ runner.temp }}/nooshare-pro-backtest/summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Stop stunnel
+        if: always()
+        env:
+          STUNNEL_PSK: ${{ secrets.STUNNEL_PSK }}
+          STUNNEL_HOST: ${{ secrets.STUNNEL_HOST }}
+        run: PYTHONPATH=. python scripts/ci/pro_tunnel.py stop || true

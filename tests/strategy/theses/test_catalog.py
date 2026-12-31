@@ -14,8 +14,6 @@ import pytest
 
 from nooshare_core.strategy.theses import catalog
 from nooshare_core.strategy.theses.catalog import ThesisSpec, thesis_ids
-from nooshare_core.strategy.theses.change_point_onset.params import ChangePointOnsetParams
-from nooshare_core.strategy.theses.zscore_activity_price.params import ZScoreActivityPriceParams
 from nooshare_core.strategy.theses.first_volume.params import FirstVolumeParams
 from nooshare_core.strategy.theses.sma.params import SmaCrossParams
 from nooshare_core.strategy.theses.zscore.params import ZScoreParams
@@ -27,8 +25,6 @@ def test_catalog_is_a_literal_in_declaration_order():
         "sma-cross",
         "zscore",
         "zscore-topn",
-        "change-point-onset",
-        "zscore-activity-price",
         "first-volume",
     )
     assert list(catalog.CATALOG) == list(thesis_ids())
@@ -85,8 +81,6 @@ def test_wrong_params_type_is_refused():
         ("sma-cross", SmaCrossParams, "market", True),
         ("zscore", ZScoreParams, "feature", False),
         ("zscore-topn", ZScoreTopNParams, "feature", True),
-        ("change-point-onset", ChangePointOnsetParams, "feature", False),
-        ("zscore-activity-price", ZScoreActivityPriceParams, "feature", False),
         ("first-volume", FirstVolumeParams, "market", False),
     ],
 )
