@@ -210,7 +210,9 @@ def _read_data_inventory(db: Database) -> dict[str, Any]:
         "market.daily_bar": _table_range(db, "market.daily_bar"),
         "market.daily_bar_hfq": _table_range(db, "market.daily_bar_hfq"),
         "market.trading_calendar": _table_range(db, "market.trading_calendar"),
-        "market.listing": _row_dict(db, "SELECT EXISTS(SELECT 1 FROM market.listing) AS has_rows"),
+        "market.listing": _row_dict(
+            db, "SELECT EXISTS(SELECT 1 FROM market.listing) AS has_rows"
+        ),
         "indicators.listing_zscore.period_20": _table_range(
             db, "indicators.listing_zscore", "period = 20"
         ),
@@ -253,7 +255,9 @@ def _read_data_inventory(db: Database) -> dict[str, Any]:
 
     for name in ("market.daily_bar", "market.daily_bar_hfq", "market.trading_calendar"):
         if inventory[name]["first_date"] is None or inventory[name]["last_date"] is None:
-            raise RunnerPreflightError(f"required data product is empty or date coverage is unavailable: {name}")
+            raise RunnerPreflightError(
+                f"required data product is empty or date coverage is unavailable: {name}"
+            )
     if not inventory["market.listing"]["has_rows"]:
         raise RunnerPreflightError("market.listing is empty")
 
