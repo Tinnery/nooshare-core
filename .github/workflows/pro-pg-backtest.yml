@@ -8,12 +8,12 @@ permissions:
   contents: read
   actions: write
 
-# Only one Pro historical simulation may consume the DEV database at a time.
-# cancel-in-progress also serializes all new runs; the first step below catches
-# legacy runs that were created under the old per-Issue concurrency key.
+# Only Pro Backtest issues share one concurrency group. Other owner issues,
+# especially [pro-pg-execute] read-only checks, must never cancel a running backtest.
+# Queue later backtest requests rather than canceling a possibly committing run.
 concurrency:
-  group: pro-pg-backtest-exclusive
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'issues' && startsWith(github.event.issue.title, '[pro-pg-backtest') && 'pro-pg-backtest-exclusive' || format('pro-pg-backtest-isolated-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   historical-backtest:
