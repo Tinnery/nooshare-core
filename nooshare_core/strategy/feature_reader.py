@@ -401,13 +401,26 @@ class FeatureSeries:
         the rows for its own date instead of rescanning the entire history.
         """
         observations = self._all_observations()
-        first = bisect_left(observations, decision_date, key=lambda item: item[1])
-        last = bisect_right(observations, decision_date, key=lambda item: item[1])
+        if self.observations:
+            first = bisect_left(
+                observations, decision_date, key=lambda item: item[1]
+            )
+            last = bisect_right(
+                observations, decision_date, key=lambda item: item[1]
+            )
+            day_observations = observations[first:last]
+        else:
+            # Backward compatibility for callers that construct FeatureSeries
+            # directly with legacy three-field rows: unlike from_rows(), that
+            # constructor path does not promise canonical ordering.
+            day_observations = tuple(
+                item for item in observations if item[1] == decision_date
+            )
 
         values: dict[str, Decimal] = {}
         statuses: dict[str, str] = {}
         observed_listings: set[str] = set()
-        for listing_id, trade_date, value, status in observations[first:last]:
+        for listing_id, trade_date, value, status in day_observations:
             observed_listings.add(listing_id)
             if value is not None:
                 values[listing_id] = value
