@@ -10,6 +10,11 @@ from datetime import date
 import psycopg
 
 
+# Keep the server-side result and ORDER BY work bounded while retaining one
+# repeatable-read snapshot across every batch.
+_LISTING_QUERY_BATCH_SIZE = 250
+
+
 @dataclass(frozen=True)
 class FeatureRowQuery:
     """Structured identifiers and bound values for one feature product read.
@@ -97,7 +102,18 @@ def read_feature_rows(
                             "source_fingerprint": source_fingerprint,
                         }
                     )
-                results.append(conn.execute(sql, params).fetchall())
+
+                rows: list[tuple] = []
+                listing_ids = query.listing_ids
+                for offset in range(0, len(listing_ids), _LISTING_QUERY_BATCH_SIZE):
+                    batch_params = {
+                        **params,
+                        "listing_ids": list(
+                            listing_ids[offset : offset + _LISTING_QUERY_BATCH_SIZE]
+                        ),
+                    }
+                    rows.extend(conn.execute(sql, batch_params).fetchall())
+                results.append(rows)
     return results
 
 
