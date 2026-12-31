@@ -181,15 +181,19 @@ def _daily_summary(
     rank_ic = _rank_ic(scores, returns)
     ranks = _average_ranks(scores)
     count = len(pairs)
+    # Mid-rank percentiles avoid the endpoint bias of (rank - 1)/(n - 1),
+    # which can put different numbers of observations in the top and bottom
+    # tails when the cross-section size is not divisible by the quantile.
+    rank_percentiles = [(rank - 0.5) / count for rank in ranks]
     bottom = [
         returns[index]
-        for index, rank in enumerate(ranks)
-        if (rank - 1.0) / (count - 1.0) < quantile
+        for index, percentile in enumerate(rank_percentiles)
+        if percentile < quantile
     ]
     top = [
         returns[index]
-        for index, rank in enumerate(ranks)
-        if (rank - 1.0) / (count - 1.0) >= 1.0 - quantile
+        for index, percentile in enumerate(rank_percentiles)
+        if percentile >= 1.0 - quantile
     ]
     top_mean = mean(top) if top else None
     bottom_mean = mean(bottom) if bottom else None

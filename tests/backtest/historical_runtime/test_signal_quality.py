@@ -187,3 +187,25 @@ def test_duplicate_listing_in_same_date_and_horizon_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="duplicate listing"):
         evaluate_cross_sectional_signal_quality(dataset, rows, min_cross_section=3)
+
+@pytest.mark.parametrize(
+    ("sample_count", "expected_per_tail"),
+    [(6, 1), (10, 2), (11, 2)],
+)
+def test_top_bottom_quantiles_are_symmetric_for_non_multiple_sample_sizes(
+    sample_count: int,
+    expected_per_tail: int,
+) -> None:
+    scores = [float(index) for index in range(sample_count)]
+    returns = [float(index) / 100.0 for index in range(sample_count)]
+    dataset, rows = _make_inputs(scores, returns)
+
+    summary = evaluate_cross_sectional_signal_quality(
+        dataset, rows, min_cross_section=5, quantile=0.2
+    ).summary_for(5)
+
+    assert summary is not None
+    expected_bottom = sum(returns[:expected_per_tail]) / expected_per_tail
+    expected_top = sum(returns[-expected_per_tail:]) / expected_per_tail
+    assert isclose(summary.mean_bottom_quantile_return or 0.0, expected_bottom)
+    assert isclose(summary.mean_top_quantile_return or 0.0, expected_top)
