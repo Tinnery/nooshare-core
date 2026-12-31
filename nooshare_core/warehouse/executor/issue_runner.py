@@ -11,7 +11,12 @@ from typing import Any
 import psycopg
 
 from nooshare_core.config import DEV_DATABASE, PRIMARY_DATABASE, PostgresConfig, load_settings
-from nooshare_core.warehouse.executor.request_execution import ExecutionError, execute_request, validate_request
+from nooshare_core.warehouse.executor.request_execution import (
+    PROBE_SQL_MARKER,
+    ExecutionError,
+    execute_request,
+    validate_request,
+)
 from nooshare_core.warehouse.executor.request_crypto import (
     RequestCryptoError,
     assert_private_key_matches_public_file,
@@ -108,7 +113,13 @@ def main() -> int:
         decrypted = decrypt_request(encrypted_request, private_key_value)
         request = validate_request(decrypted)
         request_id = request["request_id"]
-        statement = validate_sql(request["sql"], request["mode"])
+        if request["mode"] == "probe":
+            if request["sql"] != PROBE_SQL_MARKER:
+                raise ExecutionError("PROBE_SQL_MARKER_INVALID")
+            statement_type = "TEMP_TABLE_ROUNDTRIP_PROBE"
+        else:
+            statement = validate_sql(request["sql"], request["mode"])
+            statement_type = statement["statement_type"]
 
         postgres = load_settings().postgres
         validate_issue_target(str(issue.get("title", "")), request, postgres)
@@ -116,7 +127,7 @@ def main() -> int:
         result = execute_request(
             connection_config,
             request,
-            statement["statement_type"],
+            statement_type,
             expected_database=postgres.database,
         )
         result_bytes = encrypt_result(result, result_public_key_b64)
