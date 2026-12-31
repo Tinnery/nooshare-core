@@ -318,6 +318,15 @@ def test_task_uses_frozen_strategy_universe_and_cohort_and_calendar_start(monkey
     assert calls["load_args"][3]["calendar_start"] == date(2023, 12, 1)
     assert calls["open_args"][3]["calendar_start"] == date(2023, 12, 1)
     assert outcome.result.cohort_window == (DAYS[0], DAYS[5])
+    # Cross-sectional signal quality is returned separately from raw forward
+    # returns and from portfolio-account facts. This one-signal fixture is too
+    # small for a cross-section and its score is intentionally absent.
+    quality = outcome.signal_quality.summary_for(1)
+    assert quality is not None
+    assert quality.candidate_count == 1
+    assert quality.no_score_count == 1
+    assert quality.eligible_day_count == 0
+    assert "signal_quality h=" in outcome.summary()
     event_result = outcome.result.event_evaluation
     assert event_result is not None
     assert event_result["source"]["strategy_run_id"] == SRUN

@@ -43,6 +43,10 @@ from nooshare_core.backtest.historical_runtime.signal_evaluation import (
     SignalEvaluationResult,
     evaluate_signal_dataset,
 )
+from nooshare_core.backtest.historical_runtime.signal_quality import (
+    SignalQualityReport,
+    evaluate_cross_sectional_signal_quality,
+)
 from nooshare_core.backtest.historical_runtime.universe import Universe
 from nooshare_core.backtest.tasks.run_portfolio_backtest import PreflightErrorLocal
 
@@ -61,6 +65,7 @@ class SignalEvaluationOutcome:
     publication: str  # published | duplicate
     result_content_hash: str
     result: SignalEvaluationResult
+    signal_quality: SignalQualityReport
 
     @property
     def summaries(self) -> tuple[HorizonSummary, ...]:
@@ -109,9 +114,20 @@ class SignalEvaluationOutcome:
                     f"median={item.median_return} win_rate={item.win_rate} "
                     f"min={item.min_return} max={item.max_return}"
                 )
+        for item in self.signal_quality.summaries:
+            lines.append(
+                f"  signal_quality h={item.horizon_days:>3}d "
+                f"candidates={item.candidate_count} scored={item.scored_pair_count} "
+                f"no_score={item.no_score_count} no_observation={item.no_observation_count} "
+                f"eligible_days={item.eligible_day_count} "
+                f"small_cross_section_days={item.excluded_small_cross_section_day_count} "
+                f"rank_ic={item.mean_daily_rank_ic} rank_ic_ir={item.rank_ic_ir} "
+                f"positive_ic_days={item.positive_rank_ic_rate} "
+                f"top_bottom_spread={item.mean_top_bottom_spread}"
+            )
         lines.append(
-            "note: research forward returns only — no account, no costs, "
-            "no capacity or funding constraint is implied"
+            "note: signal quality is cross-sectional research evidence, not account PnL; "
+            "forward returns imply no costs, capacity or funding constraint"
         )
         return "\n".join(lines)
 
@@ -280,6 +296,7 @@ def evaluate_signal_run(
             event_universe_contains=event_universe_contains,
         )
         result = replace(result, event_evaluation=event_evaluation)
+    signal_quality = evaluate_cross_sectional_signal_quality(dataset, result.rows)
     publication = publish_signal_evaluation(db_url, result)
     return SignalEvaluationOutcome(
         evaluation_run_id=evaluation_run_id,
@@ -288,6 +305,7 @@ def evaluate_signal_run(
         publication=publication.outcome,
         result_content_hash=publication.result_content_hash,
         result=result,
+        signal_quality=signal_quality,
     )
 
 

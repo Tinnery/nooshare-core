@@ -82,6 +82,13 @@ def _write_manifest(output_dir: Path, manifest: dict[str, Any]) -> None:
     )
 
 
+def postgres_failure_code(error: psycopg.Error) -> str:
+    """Return a safe PostgreSQL error code without exposing its message."""
+    error_type = type(error).__name__.upper()
+    sqlstate = error.sqlstate or "UNKNOWN"
+    return "POSTGRES_" + error_type + "_SQLSTATE_" + sqlstate
+
+
 def main() -> int:
     output_dir = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "pro-pg-execute"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -123,7 +130,7 @@ def main() -> int:
         status = "failed"
         print(f"PRO_PG_EXECUTION_FAILED code={failure_code}")
     except psycopg.Error as error:
-        failure_code = f"POSTGRES_SQLSTATE_{error.sqlstate or 'UNKNOWN'}"
+        failure_code = postgres_failure_code(error)
         status = "failed"
         print(f"PRO_PG_EXECUTION_FAILED code={failure_code}")
     except Exception as error:
