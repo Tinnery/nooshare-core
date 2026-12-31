@@ -34,14 +34,14 @@ _MULTI_SQL = {
         FROM market.daily_bar_hfq
         WHERE listing_id = ANY(%s) AND adjustment_method = 'HFQ'
           AND trade_date BETWEEN %s AND %s
-        ORDER BY trade_date, listing_id
+        ORDER BY listing_id, trade_date
     """,
     SOURCE_RAW: """
         SELECT listing_id::text, trade_date, open_price, high_price, low_price,
                close_price, volume_quantity
         FROM market.daily_bar
         WHERE listing_id = ANY(%s) AND trade_date BETWEEN %s AND %s
-        ORDER BY trade_date, listing_id
+        ORDER BY listing_id, trade_date
     """,
 }
 

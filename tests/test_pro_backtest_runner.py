@@ -8,6 +8,7 @@ from scripts.ci.pro_backtest import (
     ISSUE_TITLE,
     RunnerPreflightError,
     _optional_inventory,
+    universe_source_issue_number,
     validate_owner_issue,
 )
 
@@ -43,6 +44,22 @@ def test_optional_inventory_keeps_successful_diagnostics():
 
 def test_exact_owner_issue_is_accepted():
     assert validate_owner_issue(_event(), "Tinnery") == 123
+
+
+def test_resume_issue_reuses_source_universe_issue_number():
+    event = _event(title="[pro-pg-backtest:resume-70]")
+
+    assert validate_owner_issue(event, "Tinnery") == 123
+    assert universe_source_issue_number(event, 123) == 70
+
+
+@pytest.mark.parametrize("title", ["[pro-pg-backtest:resume-x]", "[pro-pg-backtest:resume-123]"])
+def test_invalid_or_non_prior_resume_source_is_rejected(title):
+    event = _event(title=title)
+
+    with pytest.raises(RunnerPreflightError):
+        issue_number = validate_owner_issue(event, "Tinnery")
+        universe_source_issue_number(event, issue_number)
 
 
 @pytest.mark.parametrize(

@@ -79,7 +79,7 @@ def read_feature_rows(
                     WHERE {identity_clause}{period_clause}
                           {select_prefix}trade_date BETWEEN %(start_date)s AND %(end_date)s
                       AND {select_prefix}listing_id = ANY(%(listing_ids)s)
-                    ORDER BY {select_prefix}trade_date, {select_prefix}listing_id
+                    ORDER BY {select_prefix}listing_id, {select_prefix}trade_date
                 """
                 params: dict[str, object] = {
                     "start_date": query.start_date,
