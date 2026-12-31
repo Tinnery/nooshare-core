@@ -87,6 +87,7 @@ EXIT_DECISION = DAYS[10]
 
 
 def _install_market(conn) -> None:
+    """Seed upstream Tong facts; Ingestion must create every market bar product."""
     cur = conn.cursor()
     cur.execute(
         """
@@ -114,6 +115,9 @@ def _install_market(conn) -> None:
         """,
         [(day,) for day in DAYS],
     )
+    # Tong daily data is the normalized staging input owned by Ingestion.
+    # Price values are already in CNY; price_divisor is retained as source
+    # precision metadata and is deliberately not applied a second time.
     for index, day in enumerate(DAYS):
         open_price = OPENS[index]
         close_price = CLOSES[index]
@@ -122,59 +126,170 @@ def _install_market(conn) -> None:
         volume = VOLUMES[index]
         cur.execute(
             """
-            INSERT INTO market.daily_bar (
-                listing_id, trade_date, open_price, high_price, low_price,
-                close_price, volume_quantity, turnover_amount, prev_close_price
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL)
-            ON CONFLICT (listing_id, trade_date) DO NOTHING
+            INSERT INTO tong.stock_daily (
+                symbol, date, open, high, low, close, volume, amount, source, price_divisor
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'ci-fixture', 100)
+            ON CONFLICT (symbol, date, source) DO NOTHING
             """,
             (
-                LISTING_ID,
-                day,
+                f"sh{SYMBOL}",
+                int(day.strftime("%Y%m%d")),
                 str(open_price),
                 str(high),
                 str(low),
                 str(close_price),
-                volume,
+                str(volume),
                 str(round(close_price * volume, 2)),
             ),
         )
-        cur.execute(
-            """
-            INSERT INTO market.daily_adjustment_factor (
-                listing_id, trade_date, adjustment_method, adjustment_factor
-            ) VALUES (%s, %s, 'HFQ', '1')
-            ON CONFLICT (listing_id, trade_date, adjustment_method) DO NOTHING
-            """,
-            (LISTING_ID, day),
-        )
-        cur.execute(
-            """
-            INSERT INTO market.daily_bar_hfq (
-                listing_id, trade_date, adjustment_method, open_price, high_price,
-                low_price, close_price, volume_quantity, turnover_amount
-            ) VALUES (%s, %s, 'HFQ', %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (listing_id, trade_date) DO NOTHING
-            """,
-            (
-                LISTING_ID,
-                day,
-                str(open_price),
-                str(high),
-                str(low),
-                str(close_price),
-                volume,
-                str(round(close_price * volume, 2)),
-            ),
-        )
+    # A neutral event exercises event-to-bar matching without changing the
+    # hand-designed rolling ZScore series.
+    cur.execute(
+        """
+        INSERT INTO market.corporate_action (
+            listing_id, action_type_code, effective_date, asset_class,
+            cash_dividend_per_10, rights_price,
+            bonus_and_capitalization_per_10, rights_shares_per_10
+        ) VALUES (%s, 'ex_dividend_rights', %s, 'stock', 0, 0, 0, 0)
+        ON CONFLICT (listing_id, action_type_code, effective_date) DO NOTHING
+        """,
+        (LISTING_ID, DAYS[1]),
+    )
     cur.close()
     conn.commit()
 
 
+@pytest.fixture(scope="session")
+def ingestion_binaries(tmp_path_factory) -> dict[str, Path]:
+    repo = Path(
+        os.environ.get("NOOSHARE_INGESTION_REPO", REPOS_ROOT / "nooshare-ingestion")
+    )
+    go = shutil.which("go")
+    if go is None or not (repo / "go.mod").is_file():
+        reason = f"Go toolchain or Ingestion checkout unavailable ({repo})"
+        if REQUIRE_DB:
+            pytest.fail(f"BACKTEST_REQUIRE_DB=1 but {reason}")
+        pytest.skip(reason)
+
+    output_dir = tmp_path_factory.mktemp("ingestion-bin")
+    binaries: dict[str, Path] = {}
+    for command in ("daily-bar-to-pg", "hfq-to-pg", "daily-bar-hfq-to-pg"):
+        output = output_dir / command
+        completed = subprocess.run(
+            [go, "build", "-o", str(output), f"./cmd/{command}"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.fail(
+                f"Ingestion {command} build failed:\\n"
+                f"stdout:\\n{completed.stdout}\\nstderr:\\n{completed.stderr}"
+            )
+        binaries[command] = output
+    return binaries
+
+
+def _run_ingestion(
+    binaries: dict[str, Path], db_url: str, manifest_dir: Path
+) -> None:
+    with psycopg.connect(db_url) as conn:
+        database_name = conn.execute("SELECT current_database()").fetchone()[0]
+
+    daily_manifest = manifest_dir / "daily-bar-to-pg.json"
+    factor_manifest = manifest_dir / "hfq-to-pg.json"
+    adjusted_manifest = manifest_dir / "daily-bar-hfq-to-pg.json"
+
+    def run(command: str, args: list[str], manifest_path: Path | None = None) -> None:
+        env = os.environ.copy()
+        if manifest_path is not None:
+            env["INGEST_MANIFEST_PATH"] = str(manifest_path)
+        completed = subprocess.run(
+            [str(binaries[command]), *args],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+            env=env,
+        )
+        if completed.returncode != 0:
+            pytest.fail(
+                f"Ingestion {command} failed:\\n"
+                f"stdout:\\n{completed.stdout}\\nstderr:\\n{completed.stderr}"
+            )
+
+    run(
+        "daily-bar-to-pg",
+        ["--dsn", db_url, "--batch-size", "100"],
+        daily_manifest,
+    )
+    run(
+        "hfq-to-pg",
+        ["--dsn", db_url, "--expected-db", database_name, "--manifest", str(factor_manifest)],
+    )
+    run(
+        "daily-bar-hfq-to-pg",
+        [
+            "--dsn", db_url,
+            "--expected-db", database_name,
+            "--batch-size", "100",
+            "--manifest", str(adjusted_manifest),
+        ],
+    )
+
+    raw = json.loads(daily_manifest.read_text())
+    factors = json.loads(factor_manifest.read_text())
+    adjusted = json.loads(adjusted_manifest.read_text())
+    assert raw["status"] == "SUCCESS"
+    assert raw["upserted_count"] == len(DAYS)
+    assert factors["status"] == "success"
+    assert factors["result"]["factor_rows"] == len(DAYS)
+    assert adjusted["status"] == "success"
+    assert adjusted["hfq_rows"] == len(DAYS)
+    assert adjusted["missing_factor_bars"] == 0
+
+    with psycopg.connect(db_url) as conn:
+        raw_rows = conn.execute(
+            "SELECT trade_date, close_price, volume_quantity "
+            "FROM market.daily_bar WHERE listing_id = %s ORDER BY trade_date",
+            (LISTING_ID,),
+        ).fetchall()
+        hfq_rows = conn.execute(
+            "SELECT trade_date, close_price, adjustment_method "
+            "FROM market.daily_bar_hfq WHERE listing_id = %s ORDER BY trade_date",
+            (LISTING_ID,),
+        ).fetchall()
+        factors_rows = conn.execute(
+            "SELECT adjustment_factor FROM market.daily_adjustment_factor "
+            "WHERE listing_id = %s AND adjustment_method = 'HFQ' ORDER BY trade_date",
+            (LISTING_ID,),
+        ).fetchall()
+
+    assert len(raw_rows) == len(DAYS)
+    assert [row[0] for row in raw_rows] == DAYS
+    assert [float(row[1]) for row in raw_rows] == pytest.approx(CLOSES)
+    assert [float(row[2]) for row in raw_rows] == pytest.approx(VOLUMES)
+    assert len(hfq_rows) == len(DAYS)
+    assert [float(row[1]) for row in hfq_rows] == pytest.approx(CLOSES)
+    assert all(row[2] == "HFQ" for row in hfq_rows)
+    assert [float(row[0]) for row in factors_rows] == pytest.approx([1.0] * len(DAYS))
+
+
 @pytest.fixture(scope="module")
-def producer_db(warehouse_indicators_db: str) -> str:
+def producer_db(
+    warehouse_indicators_db: str,
+    ingestion_binaries: dict[str, Path],
+    tmp_path_factory,
+) -> str:
     with psycopg.connect(warehouse_indicators_db) as conn:
         _install_market(conn)
+    _run_ingestion(
+        ingestion_binaries,
+        warehouse_indicators_db,
+        tmp_path_factory.mktemp("ingestion-manifests"),
+    )
     return warehouse_indicators_db
 
 
