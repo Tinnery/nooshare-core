@@ -51,12 +51,28 @@ def bar_canonical(bar) -> dict[str, object]:
     }
 
 
+def _ordered_bars_content_hash(bars: Iterator[Bar]) -> str:
+    """Hash an already ordered bar stream without a multi-million-row JSON blob."""
+    digest = hashlib.sha256()
+    digest.update(b"[")
+    first = True
+    for bar in bars:
+        if not first:
+            digest.update(b",")
+        digest.update(
+            json.dumps(
+                bar_canonical(bar), sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        )
+        first = False
+    digest.update(b"]")
+    return digest.hexdigest()
+
+
 def bars_content_hash(bars) -> str:
+    """SHA-256 over canonical bars; preserves the historic digest byte-for-byte."""
     ordered = sorted(bars, key=lambda b: (b.listing_id, b.trade_date))
-    canonical = json.dumps(
-        [bar_canonical(b) for b in ordered], sort_keys=True, separators=(",", ":")
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return _ordered_bars_content_hash(ordered)
 
 
 def _fingerprint_source(clock: DailyClock) -> str:
@@ -377,27 +393,42 @@ class MultiListingSession:
         to a context, warmup included.
         """
         first = self.warmup_start_date
-        all_bars: list[Bar] = []
-        for lid in self.universe.listing_ids:
-            all_bars.extend(
-                b
-                for b in self.clock.bar_store.get_bars_as_of(lid, self.end_date)
-                if first <= b.trade_date <= self.end_date
-            )
-        if not all_bars:
+        row_count = 0
+        first_date: date | None = None
+        last_date: date | None = None
+
+        def scoped_bars() -> Iterator[Bar]:
+            nonlocal row_count, first_date, last_date
+            for bar in self.clock.bar_store.iter_bars():
+                if first <= bar.trade_date <= self.end_date:
+                    row_count += 1
+                    first_date = (
+                        bar.trade_date if first_date is None
+                        else min(first_date, bar.trade_date)
+                    )
+                    last_date = (
+                        bar.trade_date if last_date is None
+                        else max(last_date, bar.trade_date)
+                    )
+                    yield bar
+
+        # DailyBarStore.iter_bars is already canonical by listing/date, so the
+        # digest can be updated one Bar at a time without collecting millions of
+        # rows, sorting them again, or constructing a giant JSON string.
+        bars_hash = _ordered_bars_content_hash(scoped_bars())
+        if row_count == 0 or first_date is None or last_date is None:
             raise ValueError(
                 f"no bars for universe {self.universe.tag()} in "
                 f"[{first}, {self.end_date}]"
             )
         combined = hashlib.sha256(
-            (self.universe.content_hash() + bars_content_hash(all_bars)).encode("utf-8")
+            (self.universe.content_hash() + bars_hash).encode("utf-8")
         ).hexdigest()
-        dates = sorted(b.trade_date for b in all_bars)
         return InputEvidenceFingerprint(
             source_product=_fingerprint_source(self.clock),
             listing_id=self.universe.tag(),
-            date_range=(dates[0], dates[-1]),
-            row_count=len(all_bars),
+            date_range=(first_date, last_date),
+            row_count=row_count,
             content_hash=combined,
         )
 
