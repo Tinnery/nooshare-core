@@ -159,6 +159,21 @@ def test_slice_exposes_one_decision_day_only():
     assert series.slice(date(2024, 1, 5)).value(LISTING_A, "close_zscore") is None
 
 
+
+def test_legacy_direct_series_with_unsorted_rows_remains_supported():
+    series = FeatureSeries(
+        request=_request(),
+        rows=(
+            (LISTING_B, DAY3, Decimal("3.0")),
+            (LISTING_A, DAY1, Decimal("1.0")),
+            (LISTING_A, DAY2, Decimal("2.0")),
+        ),
+    )
+
+    assert series.slice(DAY1).value(LISTING_A, "close_zscore") == 1.0
+    assert series.slice(DAY2).value(LISTING_A, "close_zscore") == 2.0
+
+
 def test_slice_refuses_a_column_it_does_not_carry():
     series = _series([(LISTING_A, DAY1, Decimal("1.0"))])
     with pytest.raises(KeyError):
