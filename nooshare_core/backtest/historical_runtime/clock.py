@@ -88,17 +88,20 @@ class DailyBarStore:
                 self._data[bar.listing_id] = {}
             self._data[bar.listing_id][bar.trade_date] = bar
 
-    def all_bars(self) -> list[Bar]:
-        """All bars in deterministic (listing_id, trade_date) order.
+    def iter_bars(self) -> Iterator[Bar]:
+        """Yield bars in deterministic (listing_id, trade_date) order.
 
-        Used by sealed provenance to bind a digest to the full bar content.
+        The iterator avoids materializing a second multi-million-row list when
+        consumers only need a streaming digest or a bounded scan.
         """
-        result: list[Bar] = []
         for listing_id in sorted(self._data):
             by_date = self._data[listing_id]
             for trade_date in sorted(by_date):
-                result.append(by_date[trade_date])
-        return result
+                yield by_date[trade_date]
+
+    def all_bars(self) -> list[Bar]:
+        """All bars in deterministic (listing_id, trade_date) order."""
+        return list(self.iter_bars())
 
     def get_bar(self, listing_id: str, trade_date: date) -> Bar | None:
         """获取指定日期的 Bar"""
