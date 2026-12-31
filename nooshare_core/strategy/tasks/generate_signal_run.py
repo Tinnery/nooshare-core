@@ -32,6 +32,7 @@ including warmup days, gets ``members_on(decision_day)``.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -118,6 +119,18 @@ EXIT_POLICIES = ("signal-exits", "hold-to-end")
 """Exit policies Strategy can declare. Backtest owns their execution semantics
 (``nooshare_core.backtest.tasks.run_portfolio_backtest.EXIT_POLICIES``); this tuple
 exists so an undeclarable policy is refused here instead of at consume time."""
+
+
+def _emit_signal_run_phase(phase: str, **metrics: Any) -> None:
+    """Emit bounded, non-sensitive progress evidence for long historical runs."""
+    payload = {"phase": phase, **metrics}
+    print(
+        "PRO_SIGNAL_RUN_PHASE="
+        + json.dumps(payload, sort_keys=True, separators=(",", ":")),
+        flush=True,
+    )
+
+
 
 
 class SignalRunPreflightError(ValueError):
@@ -745,7 +758,15 @@ def _resolve_exit_policy(spec: ThesisSpec, requested: str | None) -> str | None:
 
 def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
     """Run one StrategyRun end to end and publish its immutable Signal Dataset."""
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("prepare_begin")
     spec, params, view, plan, history = _prepare_run(request)
+    _emit_signal_run_phase(
+        "prepare_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        listing_count=len(view.all_listing_ids),
+        warmup_days=plan.warmup_days,
+    )
 
     identity, verification = resolve_run_identity(
         request.artifact,
@@ -788,15 +809,30 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
                 "calendar_coverage_start must return a date or None"
             )
 
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase(
+        "market_session_open_begin",
+        listing_count=len(runtime_universe),
+    )
     try:
         session = _open_session(request, runtime_universe, calendar_start=calendar_start)
     except CalendarCoverageError as exc:
+        _emit_signal_run_phase(
+            "market_session_open_failed",
+            exception_type=type(exc).__name__,
+        )
         raise SignalRunPreflightError(
             "trading calendar coverage required by the restored state cannot be "
             f"provided: {exc}"
         ) from exc
     _check_warmup(session, plan.warmup_days)
     driven_start = session.warmup_start_date
+    _emit_signal_run_phase(
+        "market_session_open_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        driven_start=driven_start.isoformat(),
+        driven_end=plan.end_date.isoformat(),
+    )
 
     # The Dataset must cover the whole driven window, not just the output window:
     # the thesis advances state on warmup days and asks for that day's members.
@@ -817,6 +853,8 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
     st_policy = parse_st_policy(request.st_policy)
     st_facts = None
     if st_policy.excludes_st:
+        phase_started = time.perf_counter()
+        _emit_signal_run_phase("st_fact_read_begin", listing_count=len(view.all_listing_ids))
         try:
             st_facts = STFactReader(request.db_url).read(
                 st_policy,
@@ -825,12 +863,27 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
                 plan.end_date,
             )
         except STFactCoverageError as exc:
+            _emit_signal_run_phase(
+                "st_fact_read_failed",
+                exception_type=type(exc).__name__,
+            )
             raise SignalRunPreflightError(str(exc)) from exc
+        _emit_signal_run_phase(
+            "st_fact_read_complete",
+            elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        )
 
     # Features are read over the DRIVEN window (warmup included), for the full
     # Dataset union: FeatureSeries is input data, not the day's membership. The
     # plan records the declared request; the fingerprint below records what was
     # actually consumed.
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase(
+        "feature_read_begin",
+        listing_count=len(runtime_universe),
+        start_date=driven_start.isoformat(),
+        end_date=plan.end_date.isoformat(),
+    )
     series = _read_features(
         request.db_url,
         params,
@@ -839,7 +892,30 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
         end_date=plan.end_date,
         request=request,
     )
+    if isinstance(series, FeatureSeriesSet):
+        feature_row_count = sum(item.source_row_count for item in series.series)
+        feature_series_count = len(series.series)
+    elif series is None:
+        feature_row_count = 0
+        feature_series_count = 0
+    else:
+        feature_row_count = series.source_row_count
+        feature_series_count = 1
+    _emit_signal_run_phase(
+        "feature_read_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        feature_row_count=feature_row_count,
+        feature_series_count=feature_series_count,
+    )
+
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("market_fingerprint_begin")
     market_fingerprint = session.input_fingerprint()
+    _emit_signal_run_phase(
+        "market_fingerprint_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        row_count=getattr(market_fingerprint, "row_count", None),
+    )
     fingerprints: list[dict[str, Any]] = [
         {"kind": "market", **market_fingerprint.to_dict()}
     ]
@@ -849,14 +925,30 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
         # input and never as a market-data warmup extension.
         fingerprints.append({"kind": "calendar", **session.calendar_evidence()})
     if series is not None:
+        phase_started = time.perf_counter()
+        _emit_signal_run_phase("feature_fingerprint_begin")
         if isinstance(series, FeatureSeriesSet):
             fingerprints.extend(item.to_dict() for item in series.fingerprints())
         else:
             fingerprints.append(series.fingerprint().to_dict())
+        _emit_signal_run_phase(
+            "feature_fingerprint_complete",
+            elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+            feature_fingerprint_count=(
+                len(series.series) if isinstance(series, FeatureSeriesSet) else 1
+            ),
+        )
     if st_facts is not None:
         fingerprints.append(st_facts.fingerprint())
 
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("input_plan_validation_begin")
     _validate_inputs_against_plan(plan, fingerprints, identity)
+    _emit_signal_run_phase(
+        "input_plan_validation_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        fingerprint_count=len(fingerprints),
+    )
     bind_run_context = getattr(thesis, "bind_run_context", None)
     if callable(bind_run_context):
         bind_run_context(
@@ -885,7 +977,11 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
     signals: list[Signal] = []
     selections: list[Any] = []
     decision_days: list[date] = []
+    thesis_started = time.perf_counter()
+    processed_days = 0
+    _emit_signal_run_phase("thesis_loop_begin")
     for market_context in session:
+        processed_days += 1
         decision_day = market_context.as_of_date
         if decision_day >= output_start and not published_window_started:
             begin = getattr(thesis, "begin_published_window", None)
@@ -927,7 +1023,24 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
             if decision_day < output_start:
                 continue  # warmup: state advanced, nothing published
             signals.append(signal)
+        if processed_days % 50 == 0:
+            _emit_signal_run_phase(
+                "thesis_loop_progress",
+                processed_days=processed_days,
+                signal_count=len(signals),
+                selection_row_count=len(selections),
+                elapsed_ms=round((time.perf_counter() - thesis_started) * 1000, 3),
+            )
 
+    _emit_signal_run_phase(
+        "thesis_loop_complete",
+        processed_days=processed_days,
+        output_decision_days=len(decision_days),
+        signal_count=len(signals),
+        selection_row_count=len(selections),
+        elapsed_ms=round((time.perf_counter() - thesis_started) * 1000, 3),
+    )
+    _emit_signal_run_phase("strategy_record_build_begin")
     record = StrategyRunRecord(
         strategy_run_id=plan.strategy_run_id,
         experiment_id=plan.experiment_id,
@@ -971,7 +1084,15 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
             ),
         },
     )
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("strategy_identity_validation_begin")
     validate_identity(record)
+    _emit_signal_run_phase(
+        "strategy_identity_validation_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+    )
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("signal_validation_begin", signal_count=len(signals))
     ordered = validate_signals(
         signals,
         record,
@@ -979,8 +1100,29 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
         selections=tuple(selections),
         decision_days=tuple(decision_days),
     )
+    _emit_signal_run_phase(
+        "signal_validation_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        ordered_signal_count=len(ordered),
+    )
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase("signal_dataset_build_begin")
     dataset = build_dataset_ref(
         ordered, record, selections=tuple(selections), decision_days=tuple(decision_days)
+    )
+    _emit_signal_run_phase(
+        "signal_dataset_build_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        signal_count=dataset.row_count,
+        selection_row_count=dataset.selection_row_count,
+        decision_day_count=dataset.decision_day_count,
+    )
+    phase_started = time.perf_counter()
+    _emit_signal_run_phase(
+        "strategy_persist_begin",
+        signal_count=len(ordered),
+        selection_row_count=len(selections),
+        decision_day_count=len(decision_days),
     )
     persist_strategy_run(
         request.db_url,
@@ -989,6 +1131,11 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
         dataset=dataset,
         selections=tuple(selections),
         decision_days=tuple(decision_days),
+    )
+    _emit_signal_run_phase(
+        "strategy_persist_complete",
+        elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+        signal_count=dataset.row_count,
     )
 
     state_snapshot = getattr(thesis, "state_snapshot", None)

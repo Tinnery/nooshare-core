@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -12,6 +13,18 @@ from psycopg.types.json import Jsonb
 
 class StrategyRunConflictError(RuntimeError):
     """An existing strategy_run_id was re-published. Published runs are immutable."""
+
+
+def _emit_publish_stage(stage: str, **metrics: int | float) -> None:
+    """Emit bounded stage evidence without IDs, SQL, parameters or row values."""
+    payload = {"stage": stage, **metrics}
+    import json
+
+    print(
+        "PRO_STRATEGY_PERSIST_STAGE="
+        + json.dumps(payload, sort_keys=True, separators=(",", ":")),
+        flush=True,
+    )
 
 
 def read_strategy_run_meta(
@@ -35,7 +48,11 @@ def publish_strategy_run_rows(
     signals: list[tuple[str, str, uuid.UUID, Any, str, Any, Any, str, int]],
 ) -> None:
     try:
+        persistence_started = time.perf_counter()
+        _emit_publish_stage("transaction_open_begin")
         with psycopg.connect(db_url) as conn, conn.cursor() as cursor:
+            _emit_publish_stage("transaction_open_complete")
+            phase_started = time.perf_counter()
             existing = cursor.execute(
                 "SELECT strategy_run_id FROM strategy_lab.strategy_run "
                 "WHERE strategy_run_id = %s",
@@ -47,6 +64,11 @@ def publish_strategy_run_rows(
                     "published StrategyRuns are immutable — use a new run id"
                 )
             started = run["started_at"] or datetime.now(UTC)
+            _emit_publish_stage(
+                "duplicate_check_complete",
+                elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+            )
+            phase_started = time.perf_counter()
             cursor.execute(
                 """
                 INSERT INTO strategy_lab.strategy_run (
@@ -97,10 +119,19 @@ def publish_strategy_run_rows(
                     datetime.now(UTC),
                 ),
             )
+            _emit_publish_stage(
+                "strategy_run_header_insert_complete",
+                elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+            )
             # Psycopg 3 executemany pipelines parameter sets through one cursor.
             # Keep all three batches in the same transaction so published StrategyRun
             # and its immutable datasets remain all-or-nothing.
             if selection_days:
+                phase_started = time.perf_counter()
+                _emit_publish_stage(
+                    "selection_day_insert_begin",
+                    row_count=len(selection_days),
+                )
                 cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_selection_day (
@@ -109,7 +140,17 @@ def publish_strategy_run_rows(
                     """,
                     selection_days,
                 )
+                _emit_publish_stage(
+                    "selection_day_insert_complete",
+                    row_count=len(selection_days),
+                    elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+                )
             if selections:
+                phase_started = time.perf_counter()
+                _emit_publish_stage(
+                    "selection_insert_begin",
+                    row_count=len(selections),
+                )
                 cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_selection (
@@ -118,7 +159,17 @@ def publish_strategy_run_rows(
                     """,
                     selections,
                 )
+                _emit_publish_stage(
+                    "selection_insert_complete",
+                    row_count=len(selections),
+                    elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+                )
             if signals:
+                phase_started = time.perf_counter()
+                _emit_publish_stage(
+                    "signal_dataset_insert_begin",
+                    row_count=len(signals),
+                )
                 cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_dataset (
@@ -129,7 +180,21 @@ def publish_strategy_run_rows(
                     """,
                     signals,
                 )
+                _emit_publish_stage(
+                    "signal_dataset_insert_complete",
+                    row_count=len(signals),
+                    elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+                )
+            _emit_publish_stage("commit_begin")
+            phase_started = time.perf_counter()
             conn.commit()
+            _emit_publish_stage(
+                "commit_complete",
+                commit_elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
+                transaction_elapsed_ms=round(
+                    (time.perf_counter() - persistence_started) * 1000, 3
+                ),
+            )
     except psycopg.errors.UniqueViolation as exc:
         raise StrategyRunConflictError(
             f"strategy_run_id {run['strategy_run_id']!r} already exists; "

@@ -84,3 +84,49 @@ def test_empty_range_fingerprint_raises(five_day_clock):
     )
     with pytest.raises(ValueError):
         session.input_fingerprint()
+
+
+
+def test_multi_listing_streaming_fingerprint_matches_legacy_json_digest(five_day_clock):
+    import hashlib
+    import json
+
+    from nooshare_core.backtest.historical_runtime.api import (
+        MultiListingSession,
+        bar_canonical,
+    )
+    from nooshare_core.backtest.historical_runtime.universe import Universe
+
+    universe = Universe.of((LISTING,))
+    session = MultiListingSession(
+        clock=five_day_clock,
+        universe=universe,
+        start_date=START,
+        end_date=END,
+    )
+    scoped = [
+        bar
+        for bar in five_day_clock.bar_store.get_bars_as_of(LISTING, END)
+        if START <= bar.trade_date <= END
+    ]
+    legacy_canonical = json.dumps(
+        [bar_canonical(bar) for bar in sorted(
+            scoped, key=lambda item: (item.listing_id, item.trade_date)
+        )],
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    bars_hash = hashlib.sha256(legacy_canonical.encode("utf-8")).hexdigest()
+    expected = hashlib.sha256(
+        (universe.content_hash() + bars_hash).encode("utf-8")
+    ).hexdigest()
+
+    fingerprint = session.input_fingerprint()
+    assert fingerprint.row_count == len(scoped) == 5
+    assert fingerprint.date_range == (START, END)
+    assert fingerprint.content_hash == expected
+
+
+def test_daily_bar_store_iterator_matches_existing_materialized_order(five_day_clock):
+    bars = five_day_clock.bar_store.all_bars()
+    assert list(five_day_clock.bar_store.iter_bars()) == bars

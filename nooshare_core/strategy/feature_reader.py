@@ -442,30 +442,46 @@ class FeatureSeries:
         columns, so its NULL observations and status codes are part of identity.
         """
         spec = _require_product(self.request.product)
-        if spec.status_columns is None:
-            rows: list[list[object]] = [
-                [listing_id, trade_date.isoformat(), str(value)]
-                for listing_id, trade_date, value in self.rows
-            ]
-        else:
-            rows = [
-                [
-                    listing_id,
-                    trade_date.isoformat(),
-                    None if value is None else str(value),
-                    status,
-                ]
-                for listing_id, trade_date, value, status in self._all_observations()
-            ]
-        canonical = json.dumps(
-            {
-                "request": self.request.canonical(),
-                "rows": rows,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
+        digest = hashlib.sha256()
+        # This is byte-equivalent to json.dumps({"request": ..., "rows": ...},
+        # sort_keys=True, separators=(",", ":")), but does not allocate a second
+        # list of millions of row arrays or one enormous canonical JSON string.
+        digest.update(b'{"request":')
+        digest.update(
+            json.dumps(
+                self.request.canonical(),
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
         )
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        digest.update(b',"rows":[')
+        first = True
+        if spec.status_columns is None:
+            observations = (
+                (listing_id, trade_date, value, None)
+                for listing_id, trade_date, value in self.rows
+            )
+            include_status = False
+        else:
+            observations = self._all_observations()
+            include_status = True
+
+        for listing_id, trade_date, value, status in observations:
+            if not first:
+                digest.update(b",")
+            row: list[object] = [
+                listing_id,
+                trade_date.isoformat(),
+                None if value is None else str(value),
+            ]
+            if include_status:
+                row.append(status)
+            digest.update(
+                json.dumps(row, separators=(",", ":")).encode("utf-8")
+            )
+            first = False
+        digest.update(b"]}")
+        return digest.hexdigest()
 
     def fingerprint(self) -> FeatureFingerprint:
         """Input evidence for this read.
