@@ -162,4 +162,28 @@ def test_too_small_cross_sections_are_not_reported_as_evidence() -> None:
     assert summary is not None
     assert summary.scored_pair_count == 4
     assert summary.eligible_day_count == 0
+    assert summary.excluded_small_cross_section_day_count == 1
     assert summary.rank_ic_day_count == 0
+
+
+
+def test_duplicate_listing_in_same_date_and_horizon_is_rejected() -> None:
+    dataset, rows = _make_inputs(
+        [1.0, 2.0, 3.0, 4.0, 5.0],
+        [0.01, 0.02, 0.03, 0.04, 0.05],
+    )
+    duplicate = rows[0]
+    rows.append(
+        _ForwardReturn(
+            signal_id=duplicate.signal_id,
+            listing_id=duplicate.listing_id,
+            signal_date=duplicate.signal_date,
+            signal_type=duplicate.signal_type,
+            horizon_days=duplicate.horizon_days,
+            status="NO_BAR",
+            forward_return=None,
+        )
+    )
+
+    with pytest.raises(ValueError, match="duplicate listing"):
+        evaluate_cross_sectional_signal_quality(dataset, rows, min_cross_section=3)
