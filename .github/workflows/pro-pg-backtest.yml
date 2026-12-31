@@ -35,7 +35,7 @@ jobs:
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          mapfile -t active_run_ids < <(
+          active_run_ids_text="$(
             gh run list \
               --repo "$GITHUB_REPOSITORY" \
               --workflow pro-pg-backtest.yml \
@@ -43,7 +43,11 @@ jobs:
               --limit 100 \
               --json databaseId \
               --jq '.[].databaseId'
-          )
+          )"
+          active_run_ids=()
+          if [ -n "$active_run_ids_text" ]; then
+            mapfile -t active_run_ids <<< "$active_run_ids_text"
+          fi
           for run_id in "${active_run_ids[@]}"; do
             [ -n "$run_id" ] || continue
             [ "$run_id" = "$CURRENT_RUN_ID" ] && continue
