@@ -46,7 +46,7 @@ from nooshare_core.strategy.universes.reader import (
 from nooshare_core.warehouse.database import Database
 
 ISSUE_TITLE = "[pro-pg-backtest]"
-RESUME_TITLE_RE = re.compile(r"^\\[pro-pg-backtest:resume-(\\d+)\\]$")
+RESUME_TITLE_RE = re.compile(r"^\[pro-pg-backtest:resume-(\d+)\]$")
 UNIVERSE_START = date(2021, 1, 4)
 SIGNAL_START = date(2023, 1, 3)
 SIGNAL_END = date(2025, 12, 31)
