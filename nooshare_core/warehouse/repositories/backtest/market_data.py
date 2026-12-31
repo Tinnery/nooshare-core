@@ -236,12 +236,12 @@ def read_trading_status_rows(
             """,
             (ids, end_date, start_date),
         ).fetchall()
-    return rows
+
 
 
 def read_limit_rule_rows(
     db_url: str,
-    listing_ids: Sequence[str],
+    listing_ids: Sequence[uuid.UUID],
     start_date: date,
     end_date: date,
 ) -> tuple[list[tuple], list[tuple]]:
