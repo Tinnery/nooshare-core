@@ -8,7 +8,7 @@ single-day slicing, and fingerprint determinism.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -163,6 +163,49 @@ def test_slice_refuses_a_column_it_does_not_carry():
     series = _series([(LISTING_A, DAY1, Decimal("1.0"))])
     with pytest.raises(KeyError):
         series.slice(DAY1).value(LISTING_A, "volume_zscore")
+
+
+
+def test_slice_uses_binary_search_over_date_ordered_observations():
+    class CountingTuple(tuple):
+        def __new__(cls, values):
+            instance = super().__new__(cls, values)
+            instance.iterations = 0
+            instance.scalar_reads = 0
+            return instance
+
+        def __iter__(self):
+            self.iterations += 1
+            return super().__iter__()
+
+        def __getitem__(self, index):
+            if not isinstance(index, slice):
+                self.scalar_reads += 1
+            return super().__getitem__(index)
+
+    start = date(2020, 1, 1)
+    days = tuple(start + timedelta(days=index) for index in range(4096))
+    rows = tuple(
+        (LISTING_A, day, Decimal(index))
+        for index, day in enumerate(days)
+    )
+    observations = CountingTuple(
+        (listing_id, day, value, "VALID")
+        for listing_id, day, value in rows
+    )
+    series = FeatureSeries(
+        request=_request(start_date=days[0], end_date=days[-1]),
+        rows=rows,
+        observations=observations,
+    )
+
+    target_index = 2048
+    day_slice = series.slice(days[target_index])
+
+    assert day_slice.value(LISTING_A, "close_zscore") == float(target_index)
+    assert day_slice.status(LISTING_A, "close_zscore") == "VALID"
+    assert observations.iterations == 0
+    assert observations.scalar_reads < 40
 
 
 # --- fingerprint -----------------------------------------------------------
