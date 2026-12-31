@@ -38,6 +38,7 @@ from nooshare_core.strategy.tasks.generate_universe_dataset import (
 )
 from nooshare_core.strategy.theses.catalog import resolve
 from nooshare_core.strategy.theses.zscore_topn.params import ZScoreTopNParams
+from nooshare_core.strategy.universes.catalog import resolve as resolve_universe_definition
 from nooshare_core.strategy.universes.reader import (
     UniverseDatasetIntegrityError,
     UniverseDatasetNotFoundError,
@@ -412,7 +413,7 @@ def _reuse_universe_dataset(
             f"existing UniverseDataset failed integrity verification: {exc}"
         ) from None
 
-    definition = resolve("a-share-common-stocks")
+    definition = resolve_universe_definition("a-share-common-stocks")
     if (
         header.definition_id != definition.definition_id
         or header.definition_version != definition.version
