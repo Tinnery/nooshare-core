@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Sequence
 from datetime import date
 
 import psycopg
 
+from nooshare_core.warehouse.repositories.read_diagnostics import (
+    diagnostics_enabled,
+    emit_read_diagnostic,
+    read_connection_identity,
+)
+
 SOURCE_HFQ = "market.daily_bar_hfq"
 SOURCE_RAW = "market.daily_bar"
 
-# Keep each historical query bounded. A single query over the full A-share
-# universe can return millions of rows and create a large server sort/result.
-_LISTING_QUERY_BATCH_SIZE = 250
+# Smaller batches reduce per-query server sort/result pressure while all
+# batches continue to share one immutable REPEATABLE READ snapshot.
+_LISTING_QUERY_BATCH_SIZE = 100
 
 _SINGLE_SQL = {
     SOURCE_HFQ: """
@@ -87,6 +94,9 @@ def read_multi_bar_rows(
         return []
 
     rows: list[tuple] = []
+    diagnostics = diagnostics_enabled()
+    total_started = time.perf_counter()
+    batch_count = (len(ids) + _LISTING_QUERY_BATCH_SIZE - 1) // _LISTING_QUERY_BATCH_SIZE
     with psycopg.connect(db_url) as conn:
         # All batches must observe the same immutable market snapshot. Without
         # REPEATABLE READ, rows inserted between batches could make one
@@ -95,14 +105,68 @@ def read_multi_bar_rows(
             conn.execute(
                 "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
             )
-            for offset in range(0, len(ids), _LISTING_QUERY_BATCH_SIZE):
+            identity = read_connection_identity(conn)
+            if diagnostics:
+                emit_read_diagnostic(
+                    "market_read_started",
+                    **identity,
+                    table=source_product,
+                    listing_count=len(ids),
+                    batch_count=batch_count,
+                    start_date=start_date,
+                    end_date=end_date,
+                    isolation="REPEATABLE READ",
+                    read_only=True,
+                )
+            for batch_number, offset in enumerate(
+                range(0, len(ids), _LISTING_QUERY_BATCH_SIZE), start=1
+            ):
                 batch = ids[offset : offset + _LISTING_QUERY_BATCH_SIZE]
-                rows.extend(
-                    conn.execute(
+                started = time.perf_counter()
+                try:
+                    batch_rows = conn.execute(
                         _MULTI_SQL[source_product],
                         (batch, start_date, end_date),
                     ).fetchall()
-                )
+                except Exception as exc:  # noqa: BLE001 - preserve the original database error
+                    if diagnostics:
+                        emit_read_diagnostic(
+                            "market_batch_failed",
+                            **identity,
+                            table=source_product,
+                            batch_number=batch_number,
+                            batch_count=batch_count,
+                            listing_count=len(batch),
+                            start_date=start_date,
+                            end_date=end_date,
+                            elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+                            rows_collected_before_failure=len(rows),
+                            exception_type=type(exc).__name__,
+                            sqlstate=getattr(exc, "sqlstate", None),
+                        )
+                    raise
+                rows.extend(batch_rows)
+                if diagnostics:
+                    emit_read_diagnostic(
+                        "market_batch_completed",
+                        **identity,
+                        table=source_product,
+                        batch_number=batch_number,
+                        batch_count=batch_count,
+                        listing_count=len(batch),
+                        row_count=len(batch_rows),
+                        elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+                    )
+    if diagnostics:
+        emit_read_diagnostic(
+            "market_read_completed",
+            **identity,
+            table=source_product,
+            listing_count=len(ids),
+            batch_count=batch_count,
+            row_count=len(rows),
+            elapsed_ms=round((time.perf_counter() - total_started) * 1000, 3),
+        )
     return rows
 
 
@@ -172,6 +236,7 @@ def read_trading_status_rows(
             """,
             (ids, end_date, start_date),
         ).fetchall()
+
 
 
 def read_limit_rule_rows(
