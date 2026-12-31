@@ -125,7 +125,13 @@ def _validate_dev_tunnel(config: Any) -> None:
 
 
 def _row_dict(db: Database, sql: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    row = db.query(sql, params).first()
+    try:
+        row = db.query(sql, params).first()
+    except Exception as exc:
+        match = re.search(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_$.]*)", sql, re.IGNORECASE)
+        target = match.group(1) if match else "database identity check"
+        detail = _scrub_error(exc, os.environ.get("PGPASSWORD", ""))
+        raise RunnerPreflightError(f"read-only PostgreSQL query failed for {target}: {detail}") from None
     if row is None:
         raise RunnerPreflightError("read-only PostgreSQL preflight returned no row")
     return dict(row)
