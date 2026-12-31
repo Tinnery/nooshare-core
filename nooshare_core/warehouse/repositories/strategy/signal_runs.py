@@ -35,8 +35,8 @@ def publish_strategy_run_rows(
     signals: list[tuple[str, str, uuid.UUID, Any, str, Any, Any, str, int]],
 ) -> None:
     try:
-        with psycopg.connect(db_url) as conn:
-            existing = conn.execute(
+        with psycopg.connect(db_url) as conn, conn.cursor() as cursor:
+            existing = cursor.execute(
                 "SELECT strategy_run_id FROM strategy_lab.strategy_run "
                 "WHERE strategy_run_id = %s",
                 (run["strategy_run_id"],),
@@ -47,7 +47,7 @@ def publish_strategy_run_rows(
                     "published StrategyRuns are immutable — use a new run id"
                 )
             started = run["started_at"] or datetime.now(UTC)
-            conn.execute(
+            cursor.execute(
                 """
                 INSERT INTO strategy_lab.strategy_run (
                     strategy_run_id, experiment_id, variant_id,
@@ -97,26 +97,29 @@ def publish_strategy_run_rows(
                     datetime.now(UTC),
                 ),
             )
-            for strategy_run_id, day, count in selection_days:
-                conn.execute(
+            # Psycopg 3 executemany pipelines parameter sets through one cursor.
+            # Keep all three batches in the same transaction so published StrategyRun
+            # and its immutable datasets remain all-or-nothing.
+            if selection_days:
+                cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_selection_day (
                         strategy_run_id, signal_date, selection_count
                     ) VALUES (%s, %s, %s)
                     """,
-                    (strategy_run_id, day, count),
+                    selection_days,
                 )
-            for row in selections:
-                conn.execute(
+            if selections:
+                cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_selection (
                         strategy_run_id, signal_date, listing_id, rank, score
                     ) VALUES (%s, %s, %s, %s, %s)
                     """,
-                    row,
+                    selections,
                 )
-            for row in signals:
-                conn.execute(
+            if signals:
+                cursor.executemany(
                     """
                     INSERT INTO strategy_lab.signal_dataset (
                         strategy_run_id, signal_id, listing_id, signal_date, signal_type,
@@ -124,7 +127,7 @@ def publish_strategy_run_rows(
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (strategy_run_id, signal_id) DO NOTHING
                     """,
-                    row,
+                    signals,
                 )
             conn.commit()
     except psycopg.errors.UniqueViolation as exc:
