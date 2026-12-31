@@ -167,8 +167,7 @@ def _table_range(db: Database, table: str, where: str | None = None) -> dict[str
         _row_dict(
             db,
             f"""
-            SELECT count(*)::bigint AS row_count,
-                   min(trade_date)::date AS first_date,
+            SELECT min(trade_date)::date AS first_date,
                    max(trade_date)::date AS last_date
             FROM {table}{predicate}
             """,
@@ -211,7 +210,7 @@ def _read_data_inventory(db: Database) -> dict[str, Any]:
         "market.daily_bar": _table_range(db, "market.daily_bar"),
         "market.daily_bar_hfq": _table_range(db, "market.daily_bar_hfq"),
         "market.trading_calendar": _table_range(db, "market.trading_calendar"),
-        "market.listing": _row_dict(db, "SELECT count(*)::bigint AS row_count FROM market.listing"),
+        "market.listing": _row_dict(db, "SELECT EXISTS(SELECT 1 FROM market.listing) AS has_rows"),
         "indicators.listing_zscore.period_20": _table_range(
             db, "indicators.listing_zscore", "period = 20"
         ),
@@ -253,19 +252,17 @@ def _read_data_inventory(db: Database) -> dict[str, Any]:
     }
 
     for name in ("market.daily_bar", "market.daily_bar_hfq", "market.trading_calendar"):
-        if inventory[name]["row_count"] <= 0:
-            raise RunnerPreflightError(f"required data product is empty: {name}")
-    if inventory["market.listing"]["row_count"] <= 0:
+        if inventory[name]["first_date"] is None or inventory[name]["last_date"] is None:
+            raise RunnerPreflightError(f"required data product is empty or date coverage is unavailable: {name}")
+    if not inventory["market.listing"]["has_rows"]:
         raise RunnerPreflightError("market.listing is empty")
 
     for name in ("market.daily_bar", "market.daily_bar_hfq"):
-        if inventory[name]["first_date"] is None or inventory[name]["last_date"] is None:
-            raise RunnerPreflightError(f"required date coverage is unavailable: {name}")
         if inventory[name]["last_date"] < SIGNAL_END.isoformat():
             raise RunnerPreflightError(f"{name} does not cover the frozen signal period")
 
     zscore = inventory["indicators.listing_zscore.period_20"]
-    if zscore["row_count"] <= 0 or zscore["first_date"] is None or zscore["last_date"] is None:
+    if zscore["first_date"] is None or zscore["last_date"] is None:
         raise RunnerPreflightError("period-20 Close ZScore is empty")
     if zscore["first_date"] > SIGNAL_START.isoformat() or zscore["last_date"] < SIGNAL_END.isoformat():
         raise RunnerPreflightError("period-20 Close ZScore does not cover the frozen signal period")
