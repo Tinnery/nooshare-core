@@ -30,7 +30,7 @@ def test_multi_market_history_query_uses_composite_index_order(source_product):
     assert "ORDER BY trade_date, listing_id" not in sql
 
 
-def test_feature_history_query_uses_listing_date_order():
+def test_feature_history_query_defers_canonical_order_to_python():
     connection = MagicMock()
     connection.__enter__.return_value = connection
     connection.transaction.return_value.__enter__.return_value = None
@@ -50,8 +50,9 @@ def test_feature_history_query_uses_listing_date_order():
 
     sql = " ".join(connection.execute.call_args_list[-1].args[0].split())
     assert rows == [[]]
-    assert "ORDER BY listing_id, trade_date" in sql
-    assert "ORDER BY trade_date, listing_id" not in sql
+    # FeatureSeries.from_rows performs stable canonical sorting after fetch.
+    # Avoid an unnecessary PostgreSQL sort over the historical result.
+    assert "ORDER BY" not in sql
 
 
 
