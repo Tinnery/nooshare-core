@@ -11,6 +11,10 @@ import psycopg
 SOURCE_HFQ = "market.daily_bar_hfq"
 SOURCE_RAW = "market.daily_bar"
 
+# Keep each historical query bounded. A single query over the full A-share
+# universe can return millions of rows and create a large server sort/result.
+_LISTING_QUERY_BATCH_SIZE = 250
+
 _SINGLE_SQL = {
     SOURCE_HFQ: """
         SELECT trade_date, open_price, high_price, low_price, close_price, volume_quantity
@@ -78,10 +82,28 @@ def read_multi_bar_rows(
 ) -> list[tuple]:
     if source_product not in _MULTI_SQL:
         raise ValueError(f"unsupported source_product {source_product!r}")
+    ids = list(listing_ids)
+    if not ids:
+        return []
+
+    rows: list[tuple] = []
     with psycopg.connect(db_url) as conn:
-        return conn.execute(
-            _MULTI_SQL[source_product], (list(listing_ids), start_date, end_date)
-        ).fetchall()
+        # All batches must observe the same immutable market snapshot. Without
+        # REPEATABLE READ, rows inserted between batches could make one
+        # StrategyRun fingerprint a mixture of database states.
+        with conn.transaction():
+            conn.execute(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+            )
+            for offset in range(0, len(ids), _LISTING_QUERY_BATCH_SIZE):
+                batch = ids[offset : offset + _LISTING_QUERY_BATCH_SIZE]
+                rows.extend(
+                    conn.execute(
+                        _MULTI_SQL[source_product],
+                        (batch, start_date, end_date),
+                    ).fetchall()
+                )
+    return rows
 
 
 def read_trading_calendar_rows(

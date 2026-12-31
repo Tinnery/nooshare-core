@@ -4,7 +4,7 @@ Same discipline as the SMA chain — a disposable database built from the real
 migration chains, deterministic fixtures, a real Plugin Artifact — but this one
 exercises what a market-only chain cannot:
 
-    indicators.listing_zscore (real table, created by Indicators' own Alembic)
+    indicators.listing_zscore (test-only consumer contract in a disposable DB)
       -> Strategy Feature Reader (read-only, decision-day slices)
       -> ZScore Top-N Cooldown thesis (ranking, top-N, 21-trading-day cooldown)
       -> immutable Signal Dataset with market AND feature fingerprints
@@ -85,12 +85,12 @@ PARAMS = {
 
 
 @pytest.fixture(scope="module")
-def feature_db(warehouse_indicators_db: str) -> str:
-    """Market slice + the hand-designed feature slice, on a disposable database."""
-    with psycopg.connect(warehouse_indicators_db) as conn:
+def feature_db(warehouse_db: str) -> str:
+    """Core Warehouse + test-only feature contract, on a disposable database."""
+    with psycopg.connect(warehouse_db) as conn:
         market.install(conn)
         features.install(conn)
-    return warehouse_indicators_db
+    return warehouse_db
 
 
 def _request(db_url: str, run_id: str, artifact=None, **overrides) -> SignalRunRequest:

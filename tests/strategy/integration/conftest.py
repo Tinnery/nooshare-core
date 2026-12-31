@@ -5,9 +5,12 @@ built from the real migration chains of the repos whose tables they touch, then
 loaded with deterministic fixtures. Keeping the bootstrap here means a new chain
 test cannot quietly invent its own schema story.
 
-Skip policy: with ``BACKTEST_REQUIRE_DB=1`` (set in CI) an unavailable database
-or a missing sibling checkout FAILS. Without it the test skips locally, and a
-skip is reported as a skip — never as a pass.
+Skip policy: ``BACKTEST_REQUIRE_DB=1`` makes PostgreSQL and the Core Warehouse
+migration chain mandatory. Tests that exercise the separate Indicators Go
+producer additionally require the ``nooshare-indicators`` checkout; those are
+skipped with an explicit reason unless ``NOOSHARE_REQUIRE_INDICATORS=1`` is set.
+The ZScore Top-N consumer chain uses a minimal test-only Indicators contract and
+does not require or duplicate the producer's production DDL.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ import psycopg
 import pytest
 
 REQUIRE_DB = os.environ.get("BACKTEST_REQUIRE_DB") == "1"
+REQUIRE_INDICATORS = os.environ.get("NOOSHARE_REQUIRE_INDICATORS") == "1"
 PG_USER = os.environ.get("WAREHOUSE_TEST_PG_USER", "postgres")
 PG_HOST = os.environ.get("WAREHOUSE_TEST_PG_HOST", "127.0.0.1")
 PG_PORT = os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432")
@@ -98,16 +102,25 @@ def disposable_database(*, indicators: bool) -> Iterator[str]:
         missing.append("PostgreSQL")
     if warehouse is None:
         missing.append("local warehouse migrations")
-    if indicators and indicators_repo is None:
-        missing.append("nooshare-indicators checkout")
     if missing:
         reason = "unavailable: " + ", ".join(missing)
         if REQUIRE_DB:
             pytest.fail(
-                f"BACKTEST_REQUIRE_DB=1 but the chain cannot run ({reason}). "
+                f"BACKTEST_REQUIRE_DB=1 but the Core chain cannot run ({reason}). "
                 "This job must not pass by skipping."
             )
         pytest.skip(f"{reason}; set BACKTEST_REQUIRE_DB=1 to make this a failure")
+
+    if indicators and indicators_repo is None:
+        reason = "nooshare-indicators checkout is unavailable"
+        if REQUIRE_INDICATORS:
+            pytest.fail(
+                f"NOOSHARE_REQUIRE_INDICATORS=1 but the producer chain cannot run ({reason})."
+            )
+        pytest.skip(
+            f"{reason}; the producer-owned integration is optional in Core CI "
+            "and runs in the Indicators repository"
+        )
 
     dbname = f"nooshare_test_ci_chain_{uuid.uuid4().hex[:8]}"
     admin = psycopg.connect(admin_url("postgres"), autocommit=True)
