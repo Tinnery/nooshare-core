@@ -16,6 +16,7 @@ from nooshare_core.warehouse.executor.errors import ExecutorCodedError
 MAX_RESULT_ROWS = 1000
 MAX_AFFECTED_ROWS = 1000
 MAX_RESULT_BYTES = 4 * 1024 * 1024
+PROBE_SQL_MARKER = "NOOSHARE_TEMP_TABLE_ROUNDTRIP_V1"
 
 IDENTITY_SQL = """
 SELECT
@@ -61,7 +62,7 @@ def validate_request(request: dict[str, Any]) -> dict[str, Any]:
         raise ExecutionError("REQUEST_ID_INVALID") from exc
 
     mode = request.get("mode")
-    if mode not in {"read", "write"}:
+    if mode not in {"read", "write", "probe"}:
         raise ExecutionError("REQUEST_MODE_INVALID")
     sql_text = request.get("sql")
     if not isinstance(sql_text, str) or not sql_text.strip():
@@ -70,12 +71,18 @@ def validate_request(request: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(commit, bool):
         raise ExecutionError("REQUEST_COMMIT_MUST_BE_BOOLEAN")
     confirmation = request.get("commit_confirmation", "")
-    if mode == "read" and (commit or confirmation):
-        raise ExecutionError("READ_REQUEST_CANNOT_COMMIT")
-    if mode == "write" and commit and confirmation != "COMMIT":
-        raise ExecutionError("COMMIT_REQUIRES_EXPLICIT_CONFIRMATION")
-    if mode == "write" and not commit and confirmation:
-        raise ExecutionError("UNEXPECTED_COMMIT_CONFIRMATION")
+    if mode == "probe":
+        if sql_text != PROBE_SQL_MARKER:
+            raise ExecutionError("PROBE_SQL_MARKER_INVALID")
+        if commit or confirmation:
+            raise ExecutionError("PROBE_MUST_ROLLBACK")
+    else:
+        if mode == "read" and (commit or confirmation):
+            raise ExecutionError("READ_REQUEST_CANNOT_COMMIT")
+        if mode == "write" and commit and confirmation != "COMMIT":
+            raise ExecutionError("COMMIT_REQUIRES_EXPLICIT_CONFIRMATION")
+        if mode == "write" and not commit and confirmation:
+            raise ExecutionError("UNEXPECTED_COMMIT_CONFIRMATION")
     return {
         "request_id": request_id,
         "mode": mode,
@@ -88,6 +95,71 @@ def _json_size(payload: dict[str, Any]) -> int:
     return len(
         json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
     )
+
+
+def _execute_temp_table_roundtrip_probe(cursor: Any, request_id: str) -> dict[str, Any]:
+    """Exercise CREATE/INSERT/SELECT/DELETE on one session-local temp table."""
+    marker = f"nooshare-temp-table-roundtrip:{request_id}"
+    cursor.execute(
+        """
+        CREATE TEMP TABLE nooshare_rw_probe (
+            request_id UUID PRIMARY KEY,
+            marker TEXT NOT NULL
+        ) ON COMMIT DROP
+        """
+    )
+    cursor.execute(
+        """
+        INSERT INTO pg_temp.nooshare_rw_probe (request_id, marker)
+        VALUES (%s, %s)
+        RETURNING request_id::text AS request_id, marker
+        """,
+        (request_id, marker),
+    )
+    inserted = cursor.fetchone()
+    if inserted is None or inserted["request_id"] != request_id or inserted["marker"] != marker:
+        raise ExecutionError("PROBE_INSERT_FAILED")
+
+    cursor.execute(
+        """
+        SELECT request_id::text AS request_id, marker
+        FROM pg_temp.nooshare_rw_probe
+        WHERE request_id = %s
+        """,
+        (request_id,),
+    )
+    readback = cursor.fetchone()
+    if readback is None or readback["request_id"] != request_id or readback["marker"] != marker:
+        raise ExecutionError("PROBE_READBACK_MISMATCH")
+
+    cursor.execute(
+        """
+        DELETE FROM pg_temp.nooshare_rw_probe
+        WHERE request_id = %s
+        RETURNING request_id::text AS request_id, marker
+        """,
+        (request_id,),
+    )
+    deleted = cursor.fetchone()
+    if deleted is None or deleted["request_id"] != request_id or deleted["marker"] != marker:
+        raise ExecutionError("PROBE_DELETE_FAILED")
+
+    cursor.execute("SELECT count(*)::integer AS remaining_rows FROM pg_temp.nooshare_rw_probe")
+    remaining = cursor.fetchone()
+    if remaining is None or remaining["remaining_rows"] != 0:
+        raise ExecutionError("PROBE_CLEANUP_VERIFICATION_FAILED")
+
+    cursor.execute("DROP TABLE pg_temp.nooshare_rw_probe")
+    return {
+        "temporary_table_created": True,
+        "inserted_rows": 1,
+        "readback_matches": True,
+        "deleted_rows": 1,
+        "remaining_rows_before_drop": 0,
+        "temporary_table_dropped": True,
+        "permanent_relation_writes": 0,
+        "business_rows_modified": 0,
+    }
 
 
 def execute_request(
@@ -136,6 +208,33 @@ def execute_request(
 
         cursor.execute("SET LOCAL statement_timeout = '15s'")
         cursor.execute("SET LOCAL lock_timeout = '5s'")
+
+        if mode == "probe":
+            if request["sql"] != PROBE_SQL_MARKER or request["commit"]:
+                raise ExecutionError("PROBE_REQUEST_INVALID")
+            probe = _execute_temp_table_roundtrip_probe(cursor, request["request_id"])
+            result = {
+                "schema_version": "nooshare-core.pg-execute.result.v1",
+                "request_id": request["request_id"],
+                "status": "success",
+                "mode": "probe",
+                "statement_type": "TEMP_TABLE_ROUNDTRIP_PROBE",
+                "identity": identity,
+                "committed": False,
+                "rolled_back": True,
+                "affected_rows": 1,
+                "columns": ["request_id", "marker"],
+                "rows": [{
+                    "request_id": request["request_id"],
+                    "marker": f"nooshare-temp-table-roundtrip:{request['request_id']}",
+                }],
+                "probe": probe,
+            }
+            if _json_size(result) > MAX_RESULT_BYTES:
+                raise ExecutionError("RESULT_BYTE_LIMIT_EXCEEDED")
+            connection.rollback()
+            return result
+
         cursor.execute(request["sql"], prepare=True)
 
         columns = [item.name for item in cursor.description] if cursor.description else []
