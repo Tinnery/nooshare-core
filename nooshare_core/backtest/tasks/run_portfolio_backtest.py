@@ -257,22 +257,48 @@ class PortfolioBacktestOutcome:
     failed_checks: tuple[str, ...]
     manifest: RunManifest
     counts: FactCounts
+    # Values from the canonical engine that produced the persisted equity/fill
+    # facts. Keep the outcome immutable; do not infer them from the manifest.
+    performance_metrics: tuple[tuple[str, float], ...] = ()
 
     def summary(self) -> str:
         manifest = self.manifest
+        metrics = dict(self.performance_metrics)
+        metric_keys = (
+            "total_return",
+            "annualized_return",
+            "max_drawdown",
+            "annualized_volatility",
+            "sharpe_ratio",
+            "turnover",
+            "annualized_turnover",
+            "trading_days",
+            "equity_samples",
+        )
+        metric_lines = [
+            f"{key}={metrics[key]:.6f}"
+            for key in metric_keys
+            if key in metrics
+        ]
+        performance = (
+            "performance_metrics:\\n" + "\\n".join(metric_lines) + "\\n"
+            if metric_lines
+            else ""
+        )
         return (
-            f"backtest_run_id: {self.backtest_run_id}\n"
-            f"strategy_run_id: {self.strategy_run_id}\n"
-            f"dataset_content_hash: {self.dataset_content_hash}\n"
-            f"publication: {self.publication}\n"
-            f"execution_engine: {manifest.execution_engine}\n"
-            f"replayability: {manifest.replayability.value}\n"
-            f"input_separation: {manifest.input_separation}\n"
-            f"universe: size={manifest.universe_size} tag={manifest.universe_tag}\n"
+            f"backtest_run_id: {self.backtest_run_id}\\n"
+            f"strategy_run_id: {self.strategy_run_id}\\n"
+            f"dataset_content_hash: {self.dataset_content_hash}\\n"
+            f"publication: {self.publication}\\n"
+            f"execution_engine: {manifest.execution_engine}\\n"
+            f"replayability: {manifest.replayability.value}\\n"
+            f"input_separation: {manifest.input_separation}\\n"
+            f"universe: size={manifest.universe_size} tag={manifest.universe_tag}\\n"
             f"signals={manifest.signal_count} orders={manifest.order_count} "
             f"fills={manifest.fill_count} trades={manifest.trade_count} "
-            f"rejected={manifest.rejected_count}\n"
-            f"final_cash={manifest.final_cash} final_equity={manifest.final_equity}\n"
+            f"rejected={manifest.rejected_count}\\n"
+            f"final_cash={manifest.final_cash} final_equity={manifest.final_equity}\\n"
+            f"{performance}"
             f"validation: {'PASS' if self.validation_passed else 'FAIL'}"
             + (f" ({', '.join(self.failed_checks)})" if self.failed_checks else "")
         )
@@ -467,6 +493,7 @@ def run_portfolio_backtest(
         failed_checks=failed,
         manifest=manifest,
         counts=counts,
+        performance_metrics=tuple(sorted(result.metrics.items())),
     )
 
 
