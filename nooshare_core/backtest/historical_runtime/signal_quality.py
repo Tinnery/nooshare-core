@@ -65,6 +65,7 @@ class SignalQualityHorizonSummary:
     no_score_count: int
     no_observation_count: int
     eligible_day_count: int
+    excluded_small_cross_section_day_count: int
     rank_ic_day_count: int
     mean_daily_rank_ic: float | None
     median_daily_rank_ic: float | None
@@ -83,6 +84,7 @@ class SignalQualityHorizonSummary:
             "no_score_count": self.no_score_count,
             "no_observation_count": self.no_observation_count,
             "eligible_day_count": self.eligible_day_count,
+            "excluded_small_cross_section_day_count": self.excluded_small_cross_section_day_count,
             "rank_ic_day_count": self.rank_ic_day_count,
             "mean_daily_rank_ic": self.mean_daily_rank_ic,
             "median_daily_rank_ic": self.median_daily_rank_ic,
@@ -274,17 +276,6 @@ def evaluate_cross_sectional_signal_quality(
 
         horizon = int(row.horizon_days)
         candidate_counts[horizon] += 1
-        if row.status != "OK" or row.forward_return is None:
-            no_observation_counts[horizon] += 1
-            continue
-        score = _finite_number(signal.score)
-        forward_return = _finite_number(row.forward_return)
-        if score is None:
-            no_score_counts[horizon] += 1
-            continue
-        if forward_return is None:
-            no_observation_counts[horizon] += 1
-            continue
         key = (horizon, row.signal_date, row.listing_id)
         if key in seen:
             raise ValueError(
@@ -292,6 +283,16 @@ def evaluate_cross_sectional_signal_quality(
                 f"{row.signal_date} / {row.listing_id} / H{horizon}"
             )
         seen.add(key)
+
+        score = _finite_number(signal.score)
+        forward_return = _finite_number(row.forward_return)
+        if score is None:
+            no_score_counts[horizon] += 1
+        if row.status != "OK" or row.forward_return is None or forward_return is None:
+            no_observation_counts[horizon] += 1
+            continue
+        if score is None:
+            continue
         grouped[horizon][row.signal_date].append(
             (row.listing_id, score, forward_return)
         )
@@ -301,8 +302,10 @@ def evaluate_cross_sectional_signal_quality(
     for horizon in horizons:
         daily: list[DailySignalQuality] = []
         scored_pair_count = sum(len(items) for items in grouped[horizon].values())
+        excluded_small_cross_section_day_count = 0
         for signal_date, pairs in sorted(grouped[horizon].items()):
             if len(pairs) < min_cross_section:
+                excluded_small_cross_section_day_count += 1
                 continue
             daily.append(_daily_summary(signal_date, pairs, quantile=quantile))
 
@@ -339,6 +342,7 @@ def evaluate_cross_sectional_signal_quality(
                 no_score_count=no_score_counts[horizon],
                 no_observation_count=no_observation_counts[horizon],
                 eligible_day_count=len(daily),
+                excluded_small_cross_section_day_count=excluded_small_cross_section_day_count,
                 rank_ic_day_count=len(rank_ics),
                 mean_daily_rank_ic=ic_mean,
                 median_daily_rank_ic=median(rank_ics) if rank_ics else None,
