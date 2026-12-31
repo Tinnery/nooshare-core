@@ -527,3 +527,60 @@ def test_cpo_reader_joins_only_the_exact_complete_producer_run(monkeypatch):
     assert "f.source_fingerprint = %(source_fingerprint)s" in sql
     assert captured["params"]["feature_version"] == "cpo-feature-v1"
     assert captured["params"]["source_fingerprint"] == "c" * 64
+
+
+
+def test_streaming_feature_hash_matches_legacy_zscore_json_contract():
+    import hashlib
+    import json
+
+    series = _series(
+        [
+            (LISTING_B, DAY2, Decimal("2.50")),
+            (LISTING_A, DAY1, Decimal("1.25")),
+            (LISTING_A, DAY2, None),
+        ]
+    )
+    legacy_rows = [
+        [listing_id, trade_date.isoformat(), str(value)]
+        for listing_id, trade_date, value in series.rows
+    ]
+    canonical = json.dumps(
+        {"request": series.request.canonical(), "rows": legacy_rows},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    assert series.content_hash() == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def test_streaming_feature_hash_matches_legacy_status_json_contract():
+    import hashlib
+    import json
+
+    request = _request(
+        product=CHANGE_POINT_PRODUCT,
+        column="turnover_log_robust_z",
+        period=None,
+    )
+    series = FeatureSeries.from_rows(
+        request,
+        [
+            (LISTING_B, DAY2, None, "WARMUP"),
+            (LISTING_A, DAY1, Decimal("1.25"), "VALID"),
+        ],
+    )
+    legacy_rows = [
+        [
+            listing_id,
+            trade_date.isoformat(),
+            None if value is None else str(value),
+            status,
+        ]
+        for listing_id, trade_date, value, status in series._all_observations()
+    ]
+    canonical = json.dumps(
+        {"request": series.request.canonical(), "rows": legacy_rows},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    assert series.content_hash() == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
