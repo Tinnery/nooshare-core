@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -393,13 +394,33 @@ class FeatureSeries:
         return tuple(seen)
 
     def slice(self, decision_date: date) -> FeatureSlice:
-        """The values for one decision day — never a window, never the future."""
+        """The values for one decision day — never a window, never the future.
+
+        from_rows canonicalizes observations by (trade_date, listing_id).
+        Binary-search that ordered sequence so each daily decision visits only
+        the rows for its own date instead of rescanning the entire history.
+        """
+        observations = self._all_observations()
+        if self.observations:
+            first = bisect_left(
+                observations, decision_date, key=lambda item: item[1]
+            )
+            last = bisect_right(
+                observations, decision_date, key=lambda item: item[1]
+            )
+            day_observations = observations[first:last]
+        else:
+            # Backward compatibility for callers that construct FeatureSeries
+            # directly with legacy three-field rows: unlike from_rows(), that
+            # constructor path does not promise canonical ordering.
+            day_observations = tuple(
+                item for item in observations if item[1] == decision_date
+            )
+
         values: dict[str, Decimal] = {}
         statuses: dict[str, str] = {}
         observed_listings: set[str] = set()
-        for listing_id, trade_date, value, status in self._all_observations():
-            if trade_date != decision_date:
-                continue
+        for listing_id, trade_date, value, status in day_observations:
             observed_listings.add(listing_id)
             if value is not None:
                 values[listing_id] = value
