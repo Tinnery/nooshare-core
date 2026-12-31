@@ -151,11 +151,12 @@ nooshare config check --json
 from nooshare_core import warehouse, strategy, backtest
 
 run = strategy.generate_signals(
-    thesis="change_point_onset",
+    thesis="zscore-topn",
     universe_dataset_id="<universe-dataset-uuid>",
     start_date="2024-01-02",
     end_date="2024-06-28",
     params={},
+    exit_policy="signal-exits",
 )
 
 evaluation = backtest.evaluate_signals(
@@ -451,3 +452,24 @@ PEM private key corresponding to
 `nooshare_core/warehouse/executor/pro_pg_request_public.pem`. Never commit the private
 key. Read requests are read-only. Write requests roll back by default; a
 commit requires both `commit: true` and `commit_confirmation: "COMMIT"`.
+
+## Owner-triggered Pro PostgreSQL backtest
+
+Create an Issue with the exact title `[pro-pg-backtest]` from the repository owner
+account to run the fixed ZScore Top-N historical simulation through the existing
+CI stunnel. The workflow ignores the Issue body; it accepts no SQL, parameters,
+commands or credentials from the Issue.
+
+The runner requires the CI tunnel endpoint, verifies that the effective database
+is `nooshare_dev` and the session role is the non-superuser `nooshare`, inventories
+the required historical products, then publishes an immutable Universe Dataset,
+StrategyRun, Signal Evaluation and Portfolio Backtest using Core's public Tasks.
+It writes only the existing `strategy_lab.*` and `backtest.*` DML products in
+`nooshare_dev`; it performs no DDL, no writes to `nooshare`, and no broker/live-order
+actions. A sanitized execution summary is uploaded as a GitHub Actions artifact
+and the result is read back from PostgreSQL before the job can pass.
+
+The fixed study window is 2023-01-03 through 2025-12-31, with a 250-session
+warm-up from a 2021-01-04 Universe coverage start. Results are exploratory
+research/backtest evidence, not independent OOT validation or a live-trading
+recommendation.

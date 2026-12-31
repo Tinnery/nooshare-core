@@ -468,8 +468,15 @@ def test_state_snapshot_is_serialisable():
     thesis = ZScoreTopNThesis("srun", _params(top_n=1, cooldown_days=0))
     _drive(thesis, [L1, L2], days, {day: {L1: 5.0, L2: 4.0} for day in days})
     snapshot = thesis.state_snapshot()
-    assert snapshot == {L1: days[0].isoformat()}
-    assert sorted(snapshot) == list(snapshot)
+    assert snapshot == {
+        "last_entry": {L1: days[0].isoformat()},
+        "entry_prices": {},
+        "entry_dates": {L1: days[0].isoformat()},
+        "zscore_history": {
+            L1: [5.0, 5.0],
+            L2: [4.0, 4.0],
+        },
+    }
 
 
 def test_calendar_coverage_start_is_the_earliest_restored_entry():

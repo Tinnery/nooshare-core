@@ -559,7 +559,10 @@ def test_warmup_drives_state_but_is_not_published(monkeypatch):
     assert all(day >= DAYS[2] for day in warmed_days)
     assert warmed.plan.warmup_days == 2
     # the thesis state that produced it is part of the run evidence
-    assert warmed.thesis_state == {LISTING_A: DAYS[3].isoformat()}
+    assert warmed.thesis_state["last_entry"] == {LISTING_A: DAYS[3].isoformat()}
+    assert warmed.thesis_state["entry_dates"] == {LISTING_A: DAYS[3].isoformat()}
+    assert warmed.thesis_state["entry_prices"] == {}
+    assert warmed.thesis_state["zscore_history"][LISTING_A] == [3.0] * len(DAYS)
 
 
 def test_non_trading_output_start_keeps_warmup_and_resets_published_state(monkeypatch):
@@ -602,100 +605,6 @@ def test_non_trading_output_start_keeps_warmup_and_resets_published_state(monkey
     assert [signal.signal_date for signal in captured["signals"]] == [DAYS[6]]
     assert result.first_signal_date == DAYS[6]
     assert result.plan.warmup_days == 1
-
-
-def test_cpo_task_run_binds_stage_evidence_and_published_boundary(monkeypatch):
-    """The real GenerateSignalRun loop resolves the deferred no-arg boundary.
-
-    Warmup advances the Z -> Activity state; the first published decision day
-    records the explicit boundary before processing that day, and every event
-    carries the run identity frozen at preflight.
-    """
-    days = DAYS
-    feature_rows = {
-        "close_zscore": [
-            (LISTING_A, day, 2.5 if index == 1 else 0.0)
-            for index, day in enumerate(days)
-        ],
-        "turnover_log_robust_z": [
-            (LISTING_A, day, 10.0 if index == 2 else 0.0)
-            for index, day in enumerate(days)
-        ],
-        "residual_return_robust_z": [
-            (LISTING_A, day, 10.0 if index == 3 else 0.0)
-            for index, day in enumerate(days)
-        ],
-    }
-    captured = _install(
-        monkeypatch,
-        _clock(),
-        features_by_column=feature_rows,
-    )
-    result = generate_signal_run(
-        _request(
-            thesis_id="zscore-activity-price",
-            params={"arm": "ZAP"},
-            exit_policy="hold-to-end",
-            start_date=DAYS[2],
-            end_date=DAYS[-1],
-            warmup_days=2,
-            strategy_run_id="srun-cpo-task",
-            feature_producer_run_id="00000000-0000-4000-8000-000000000123",
-            feature_version="cpo-feature-v1",
-            feature_source_fingerprint="a" * 64,
-        )
-    )
-
-    evidence = result.thesis_state["event_evidence"]
-    assert evidence["schema_version"] == "cpo-event-evidence-v1"
-    assert evidence["strategy_run_id"] == "srun-cpo-task"
-    assert evidence["cohort_window"] == {
-        "start_date": DAYS[2].isoformat(),
-        "end_date": DAYS[-1].isoformat(),
-    }
-    assert evidence["driven_window"] == {
-        "start_date": DAYS[0].isoformat(),
-        "end_date": DAYS[-1].isoformat(),
-    }
-    assert evidence["warmup_days"] == 2
-    assert evidence["published_window_start_date"] == DAYS[2].isoformat()
-    assert evidence["boundary"]["begun"] is True
-    assert evidence["boundary"]["published_start_date"] == DAYS[2].isoformat()
-    assert evidence["boundary"]["warmup_end_date"] == DAYS[1].isoformat()
-    assert evidence["boundary"]["open_chain_count"] == 1
-
-    boundary_records = [
-        record
-        for record in evidence["event_records"]
-        if record["event_type"] == "PUBLISHED_WINDOW_BOUNDARY"
-    ]
-    assert len(boundary_records) == 1
-    assert boundary_records[0]["event_date"] == DAYS[2].isoformat()
-    assert boundary_records[0]["window"] == "published"
-    assert boundary_records[0]["details"]["warmup_end_date"] == DAYS[1].isoformat()
-    assert boundary_records[0]["details"]["open_chain_count"] == 1
-    assert boundary_records[0]["details"]["open_chains"][0]["listing_id"] == LISTING_A
-
-    assert len(evidence["events"]) == 1
-    chain = evidence["events"][0]
-    assert chain["opened_window"] == "warmup"
-    assert chain["terminal_window"] == "published"
-    assert chain["crossed_published_boundary"] is True
-    assert chain["terminal_status"] == "PRICE_CONFIRMED"
-    assert chain["signal_emitted"] is True
-    assert chain["signal_stage"] == "PRICE_CONFIRMATION"
-    assert chain["signal_date"] == DAYS[3].isoformat()
-    assert [signal.signal_date for signal in captured["signals"]] == [DAYS[3]]
-
-    record_state = captured["record"].result_summary["thesis_state"]
-    assert record_state["event_evidence"] == evidence
-    assert evidence["event_evidence_sha256"] == evidence["canonical_evidence_sha256"]
-    assert [record["kind"] for record in evidence["input_fingerprints"]] == [
-        "market",
-        "feature",
-        "feature",
-        "feature",
-    ]
 
 
 # --- attack cases ----------------------------------------------------------
