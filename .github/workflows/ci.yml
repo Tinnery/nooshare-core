@@ -81,8 +81,20 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Sync dependencies
+      - name: Sync Core dependencies
         run: uv sync --extra dev
+
+      # The ZScore Top-N integration chain applies the Indicators-owned
+      # Alembic migrations. Keep that checkout outside Core so the plugin
+      # artifact's source-cleanliness check still measures only Core.
+      - name: Checkout pinned Indicators migration authority
+        env:
+          INDICATORS_COMMIT: 8b57c15f262f37ddca66e7158f167198b2b4f6b3
+        run: |
+          git clone --quiet https://github.com/Tinnery/nooshare-indicators.git "$RUNNER_TEMP/nooshare-indicators"
+          git -C "$RUNNER_TEMP/nooshare-indicators" checkout --quiet "$INDICATORS_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/nooshare-indicators" rev-parse HEAD)" = "$INDICATORS_COMMIT"
+          uv sync --project "$RUNNER_TEMP/nooshare-indicators" --extra dev
 
       # 执行器身份测试要求非超级用户角色 nooshare 拥有 nooshare_dev；
       # 可销毁数据库测试要求该角色具备 CREATEDB。
@@ -106,4 +118,7 @@ jobs:
           WAREHOUSE_TEST_PG_PORT: '5432'
           WAREHOUSE_TEST_PG_USER: nooshare
           WAREHOUSE_TEST_PG_PASSWORD: nooshare
-        run: uv run pytest -q
+          # Never let cross-repo integration tests silently skip in CI.
+          BACKTEST_REQUIRE_DB: '1'
+          NOOSHARE_INDICATORS_REPO: ${{ runner.temp }}/nooshare-indicators
+        run: uv run pytest -q -rs
