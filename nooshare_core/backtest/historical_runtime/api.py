@@ -397,10 +397,15 @@ class MultiListingSession:
         first_date: date | None = None
         last_date: date | None = None
 
+        universe_listing_ids = frozenset(self.universe.listing_ids)
+
         def scoped_bars() -> Iterator[Bar]:
             nonlocal row_count, first_date, last_date
             for bar in self.clock.bar_store.iter_bars():
-                if first <= bar.trade_date <= self.end_date:
+                if (
+                    bar.listing_id in universe_listing_ids
+                    and first <= bar.trade_date <= self.end_date
+                ):
                     row_count += 1
                     first_date = (
                         bar.trade_date if first_date is None

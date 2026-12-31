@@ -32,6 +32,7 @@ including warmup days, gets ``members_on(decision_day)``.
 from __future__ import annotations
 
 import json
+import sys
 import time
 import uuid
 from collections.abc import Mapping
@@ -127,6 +128,7 @@ def _emit_signal_run_phase(phase: str, **metrics: Any) -> None:
     print(
         "PRO_SIGNAL_RUN_PHASE="
         + json.dumps(payload, sort_keys=True, separators=(",", ":")),
+        file=sys.stderr,
         flush=True,
     )
 

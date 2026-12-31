@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from nooshare_core.strategy.universes.catalog import resolve as resolve_universe_definition
 from scripts.ci.pro_backtest import (
     ISSUE_TITLE,
+    SIGNAL_END,
+    SIGNAL_START,
+    UNIVERSE_END,
+    UNIVERSE_START,
+    WARMUP_SESSIONS,
     RunnerPreflightError,
     _optional_inventory,
     universe_source_issue_number,
@@ -45,6 +52,13 @@ def test_optional_inventory_keeps_successful_diagnostics():
 
 def test_exact_owner_issue_is_accepted():
     assert validate_owner_issue(_event(), "Tinnery") == 123
+
+
+def test_historical_signal_sample_is_limited_and_uses_immutable_universe_envelope():
+    assert (SIGNAL_START, SIGNAL_END) == (date(2024, 1, 2), date(2024, 6, 28))
+    assert (UNIVERSE_START, UNIVERSE_END) == (date(2021, 1, 4), date(2025, 12, 31))
+    assert UNIVERSE_START <= SIGNAL_START <= SIGNAL_END <= UNIVERSE_END
+    assert WARMUP_SESSIONS == 250
 
 
 def test_universe_resume_definition_uses_universe_catalog():

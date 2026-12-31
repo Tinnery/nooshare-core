@@ -6,10 +6,14 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
+# Only one Pro historical simulation may consume the DEV database at a time.
+# cancel-in-progress also serializes all new runs; the first step below catches
+# legacy runs that were created under the old per-Issue concurrency key.
 concurrency:
-  group: pro-pg-backtest-${{ github.event.issue.number }}
-  cancel-in-progress: false
+  group: pro-pg-backtest-exclusive
+  cancel-in-progress: true
 
 jobs:
   historical-backtest:
@@ -24,6 +28,43 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cancel and confirm shutdown of previous Pro Backtest runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          active_run_ids_text="$(
+            gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow pro-pg-backtest.yml \
+              --status in_progress \
+              --limit 100 \
+              --json databaseId \
+              --jq '.[].databaseId'
+          )"
+          active_run_ids=()
+          if [ -n "$active_run_ids_text" ]; then
+            mapfile -t active_run_ids <<< "$active_run_ids_text"
+          fi
+          for run_id in "${active_run_ids[@]}"; do
+            [ -n "$run_id" ] || continue
+            [ "$run_id" = "$CURRENT_RUN_ID" ] && continue
+            echo "Canceling previous Pro Backtest workflow run $run_id"
+            gh run cancel "$run_id" --repo "$GITHUB_REPOSITORY"
+            for attempt in $(seq 1 30); do
+              status="$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json status --jq '.status')"
+              [ "$status" = "completed" ] && break
+              sleep 2
+            done
+            if [ "$status" != "completed" ]; then
+              echo "::error::Previous Pro Backtest run $run_id did not confirm shutdown"
+              exit 1
+            fi
+            conclusion="$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq '.conclusion')"
+            echo "Previous Pro Backtest run $run_id stopped with conclusion=$conclusion"
+          done
 
       - uses: actions/setup-python@v5
         with:

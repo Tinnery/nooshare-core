@@ -48,9 +48,14 @@ from nooshare_core.warehouse.database import Database
 
 ISSUE_TITLE = "[pro-pg-backtest]"
 RESUME_TITLE_RE = re.compile(r"^\[pro-pg-backtest:resume-(\d+)\]$")
+# Reuse the immutable Issue #70 UniverseDataset envelope. The actual
+# Strategy/Backtest sample is intentionally limited to the six-month window
+# shown by the Strategy Provider's documented signal-generation example.
 UNIVERSE_START = date(2021, 1, 4)
-SIGNAL_START = date(2023, 1, 3)
-SIGNAL_END = date(2025, 12, 31)
+UNIVERSE_END = date(2025, 12, 31)
+SIGNAL_START = date(2024, 1, 2)
+SIGNAL_END = date(2024, 6, 28)
+WARMUP_SESSIONS = 250
 INITIAL_CASH = Decimal("1000000")
 FALLBACK_ALLOCATION = "fixed-fraction:0.10"
 HORIZONS = (1, 5, 10, 20)
@@ -420,7 +425,7 @@ def _reuse_universe_dataset(
         or header.definition_version != definition.version
         or header.definition_sha256 != definition.definition_sha256()
         or header.start_date != UNIVERSE_START
-        or header.end_date != SIGNAL_END
+        or header.end_date != UNIVERSE_END
         or header.temporal_semantics != "valid_time"
     ):
         raise RunnerPreflightError(
@@ -431,7 +436,7 @@ def _reuse_universe_dataset(
         item for item in header.source_fingerprints
         if item.get("source_product") == "market.listing"
         and item.get("requested_start") == UNIVERSE_START.isoformat()
-        and item.get("requested_end") == SIGNAL_END.isoformat()
+        and item.get("requested_end") == UNIVERSE_END.isoformat()
     ]
     if len(listing_fingerprints) != 1:
         raise RunnerPreflightError(
@@ -507,9 +512,9 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
         "database_role": EXPECTED_USER,
         "execution_mode": "historical-simulation-only",
         "live_order_routing": False,
-        "universe_window": [UNIVERSE_START.isoformat(), SIGNAL_END.isoformat()],
+        "universe_window": [UNIVERSE_START.isoformat(), UNIVERSE_END.isoformat()],
         "signal_window": [SIGNAL_START.isoformat(), SIGNAL_END.isoformat()],
-        "warmup_sessions": 250,
+        "warmup_sessions": WARMUP_SESSIONS,
         "strategy": "zscore-topn",
         "parameters": params.canonical(),
         "initial_cash": str(INITIAL_CASH),
@@ -552,13 +557,17 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
 
         _stage("universe_dataset_lookup")
         reused_universe = _reuse_universe_dataset(db_url, universe_dataset_id)
+        if reused_universe is None and universe_source_issue < issue_number:
+            raise RunnerPreflightError(
+                "resume source UniverseDataset is missing; refusing to generate a replacement"
+            )
         if reused_universe is None:
             _stage("universe_dataset_generation")
             universe = generate_universe_dataset(
                 GenerateUniverseDatasetRequest(
                     definition_id="a-share-common-stocks",
                     start_date=UNIVERSE_START,
-                    end_date=SIGNAL_END,
+                    end_date=UNIVERSE_END,
                     db_url=db_url,
                     dataset_id=universe_dataset_id,
                     strategy_repo_commit_hash=artifact.strategy_repo_commit_hash,
@@ -578,7 +587,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
             params=params.canonical(),
             universe_dataset_id=universe_dataset_id,
             strategy_run_id=strategy_run_id,
-            warmup_days=250,
+            warmup_days=WARMUP_SESSIONS,
             exit_policy="signal-exits",
             st_policy="st-policy-v2:include-control",
             artifact=artifact,

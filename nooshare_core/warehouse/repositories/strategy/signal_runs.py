@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
@@ -23,6 +24,7 @@ def _emit_publish_stage(stage: str, **metrics: int | float) -> None:
     print(
         "PRO_STRATEGY_PERSIST_STAGE="
         + json.dumps(payload, sort_keys=True, separators=(",", ":")),
+        file=sys.stderr,
         flush=True,
     )
 
