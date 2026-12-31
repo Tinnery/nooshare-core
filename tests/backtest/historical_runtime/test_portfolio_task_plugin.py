@@ -379,6 +379,18 @@ def test_task_runs_plugin_and_publishes_with_full_replayability(setup) -> None:
     assert manifest.exit_event_count == 1
     assert manifest.final_positions == {}
 
+    # The formal Portfolio Task exposes the canonical engine's complete
+    # performance summary, not only the final cash/equity values.
+    metrics = dict(outcome.performance_metrics)
+    assert metrics["total_return"] == pytest.approx(0.0)
+    assert metrics["trading_days"] > 0
+    assert metrics["equity_samples"] == metrics["trading_days"]
+    summary = outcome.summary()
+    assert "performance_metrics:" in summary
+    assert "max_drawdown=" in summary
+    assert "sharpe_ratio=" in summary
+    assert "trading_days=" in summary
+
     # Artifact bytes were embedded before publication -> every input recoverable.
     assert manifest.replayability == Replayability.FULL
     assert manifest.input_evidence_bundle["limitations"] == []
