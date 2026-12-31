@@ -47,7 +47,7 @@ from nooshare_core.strategy.tasks.generate_signal_run import (
     generate_signal_run,
 )
 from nooshare_core.strategy.theses import catalog
-from tests.strategy.integration.conftest import REPOS_ROOT, REQUIRE_INDICATORS
+from tests.strategy.integration.conftest import REPOS_ROOT, REQUIRE_DB, REQUIRE_INDICATORS
 
 TOPN = catalog.resolve("zscore-topn")
 LISTING_ID = uuid.UUID("a1a2a3a4-a5a6-47a8-9aaa-abacadaeafb0")
