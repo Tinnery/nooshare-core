@@ -19,7 +19,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 from nooshare_core.backtest.historical_runtime.plugin import PLUGIN_CONTRACT_VERSION
@@ -153,6 +153,14 @@ def _table_range(db: Database, table: str, where: str | None = None) -> dict[str
     )
 
 
+def _optional_inventory(read: Callable[[], Any]) -> dict[str, Any]:
+    """Record diagnostic inventory failures without blocking the actual backtest."""
+    try:
+        return {"status": "available", "data": _jsonable(read())}
+    except RunnerPreflightError as exc:
+        return {"status": "unavailable", "error": str(exc)}
+
+
 def _read_data_inventory(db: Database) -> dict[str, Any]:
     identity = _row_dict(
         db,
@@ -184,25 +192,41 @@ def _read_data_inventory(db: Database) -> dict[str, Any]:
         "indicators.listing_zscore.period_20": _table_range(
             db, "indicators.listing_zscore", "period = 20"
         ),
-        "indicators.listing_change_point_features": _table_range(
-            db, "indicators.listing_change_point_features"
-        ),
-        "iwen.limit_up": _table_range(db, "iwen.limit_up"),
-        "strategy_lab.strategy_run": _row_dict(
-            db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.strategy_run"
-        ),
-        "strategy_lab.signal_dataset": _row_dict(
-            db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.signal_dataset"
-        ),
-        "strategy_lab.universe_dataset": _row_dict(
-            db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.universe_dataset"
-        ),
-        "backtest.backtest_run": _row_dict(
-            db, "SELECT count(*)::bigint AS row_count FROM backtest.backtest_run"
-        ),
-        "backtest.run_manifest": _row_dict(
-            db, "SELECT count(*)::bigint AS row_count FROM backtest.run_manifest"
-        ),
+        # These relations are useful context, but are not inputs to zscore-topn.
+        # Missing read grants on them must not prevent the core historical simulation.
+        "optional_diagnostics": {
+            "indicators.listing_change_point_features": _optional_inventory(
+                lambda: _table_range(db, "indicators.listing_change_point_features")
+            ),
+            "iwen.limit_up": _optional_inventory(
+                lambda: _table_range(db, "iwen.limit_up")
+            ),
+            "strategy_lab.strategy_run": _optional_inventory(
+                lambda: _row_dict(
+                    db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.strategy_run"
+                )
+            ),
+            "strategy_lab.signal_dataset": _optional_inventory(
+                lambda: _row_dict(
+                    db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.signal_dataset"
+                )
+            ),
+            "strategy_lab.universe_dataset": _optional_inventory(
+                lambda: _row_dict(
+                    db, "SELECT count(*)::bigint AS row_count FROM strategy_lab.universe_dataset"
+                )
+            ),
+            "backtest.backtest_run": _optional_inventory(
+                lambda: _row_dict(
+                    db, "SELECT count(*)::bigint AS row_count FROM backtest.backtest_run"
+                )
+            ),
+            "backtest.run_manifest": _optional_inventory(
+                lambda: _row_dict(
+                    db, "SELECT count(*)::bigint AS row_count FROM backtest.run_manifest"
+                )
+            ),
+        },
     }
 
     for name in ("market.daily_bar", "market.daily_bar_hfq", "market.trading_calendar"):
