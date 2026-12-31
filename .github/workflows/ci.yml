@@ -84,23 +84,23 @@ jobs:
       - name: Sync Core dependencies
         run: uv sync --extra dev
 
-      # The producer golden path needs the real Indicators migration and Go producer.
-      # This repository is private; use a read-only cross-repo token scoped to
-      # Tinnery/nooshare-indicators. The checkout stays outside Core so the
-      # plugin artifact source-cleanliness check remains meaningful.
-      - name: Checkout pinned Indicators migration and producer
+      # Producer Golden Path checks the real Ingestion Raw/HFQ producers and
+      # the real Indicators ZScore producer. Both sibling repositories are
+      # private; the token is read-only and never embedded in a clone URL.
+      - name: Checkout pinned Indicators and Ingestion producers
         env:
           NOOSHARE_CROSS_REPO_READ_TOKEN: ${{ secrets.NOOSHARE_CROSS_REPO_READ_TOKEN }}
           INDICATORS_COMMIT: 8b57c15f262f37ddca66e7158f167198b2b4f6b3
+          INGESTION_COMMIT: 521012e8241af3573427994c63e4fc961d1508ca
         run: |
           if [ -z "${NOOSHARE_CROSS_REPO_READ_TOKEN:-}" ]; then
-            echo "::error::Configure NOOSHARE_CROSS_REPO_READ_TOKEN as a Core Actions secret with read-only Contents access to Tinnery/nooshare-indicators."
+            echo "::error::Configure NOOSHARE_CROSS_REPO_READ_TOKEN with read-only Contents access to Tinnery/nooshare-indicators and Tinnery/nooshare-ingestion."
             exit 1
           fi
           cat > "$RUNNER_TEMP/git-askpass.sh" <<'SH'
           #!/bin/sh
           case "$1" in
-            *Username*) printf '%s\n' "x-access-token" ;;
+            *Username*) printf '%s\\n' "x-access-token" ;;
             *Password*) printf '%s' "$NOOSHARE_CROSS_REPO_READ_TOKEN" ;;
             *) exit 1 ;;
           esac
@@ -111,11 +111,14 @@ jobs:
           git clone --quiet https://github.com/Tinnery/nooshare-indicators.git "$RUNNER_TEMP/nooshare-indicators"
           git -C "$RUNNER_TEMP/nooshare-indicators" checkout --quiet "$INDICATORS_COMMIT"
           test "$(git -C "$RUNNER_TEMP/nooshare-indicators" rev-parse HEAD)" = "$INDICATORS_COMMIT"
+          git clone --quiet https://github.com/Tinnery/nooshare-ingestion.git "$RUNNER_TEMP/nooshare-ingestion"
+          git -C "$RUNNER_TEMP/nooshare-ingestion" checkout --quiet "$INGESTION_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/nooshare-ingestion" rev-parse HEAD)" = "$INGESTION_COMMIT"
           rm -f "$RUNNER_TEMP/git-askpass.sh"
           unset NOOSHARE_CROSS_REPO_READ_TOKEN
           uv sync --project "$RUNNER_TEMP/nooshare-indicators" --extra dev
 
-      - name: Install Go toolchain for the pinned Indicators producer
+      - name: Install Go toolchain for pinned data producers
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.4'
@@ -147,4 +150,5 @@ jobs:
           BACKTEST_REQUIRE_DB: '1'
           NOOSHARE_INDICATORS_REPO: ${{ runner.temp }}/nooshare-indicators
           INDICATORS_REPO: ${{ runner.temp }}/nooshare-indicators
+          NOOSHARE_INGESTION_REPO: ${{ runner.temp }}/nooshare-ingestion
         run: uv run pytest -q -rs
