@@ -914,7 +914,7 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
     _emit_signal_run_phase(
         "market_fingerprint_complete",
         elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
-        row_count=market_fingerprint.row_count,
+        row_count=getattr(market_fingerprint, "row_count", None),
     )
     fingerprints: list[dict[str, Any]] = [
         {"kind": "market", **market_fingerprint.to_dict()}
