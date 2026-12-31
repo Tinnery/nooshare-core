@@ -38,9 +38,15 @@ from nooshare_core.strategy.tasks.generate_universe_dataset import (
 )
 from nooshare_core.strategy.theses.catalog import resolve
 from nooshare_core.strategy.theses.zscore_topn.params import ZScoreTopNParams
+from nooshare_core.strategy.universes.reader import (
+    UniverseDatasetIntegrityError,
+    UniverseDatasetNotFoundError,
+    UniverseDatasetReader,
+)
 from nooshare_core.warehouse.database import Database
 
 ISSUE_TITLE = "[pro-pg-backtest]"
+RESUME_TITLE_RE = re.compile(r"^\\[pro-pg-backtest:resume-(\\d+)\\]$")
 UNIVERSE_START = date(2021, 1, 4)
 SIGNAL_START = date(2023, 1, 3)
 SIGNAL_END = date(2025, 12, 31)
@@ -92,14 +98,30 @@ def validate_owner_issue(event: dict[str, Any], actor: str) -> int:
     issue = event.get("issue")
     if not isinstance(issue, dict):
         raise RunnerPreflightError("GitHub Issue event payload is missing")
-    if issue.get("title") != ISSUE_TITLE:
-        raise RunnerPreflightError("Issue title is not the fixed Pro Backtest trigger")
+    title = str(issue.get("title", ""))
+    if title != ISSUE_TITLE and RESUME_TITLE_RE.fullmatch(title) is None:
+        raise RunnerPreflightError("Issue title is not an authorized Pro Backtest or resume trigger")
     if actor != "Tinnery" or issue.get("user", {}).get("login") != "Tinnery":
         raise RunnerPreflightError("backtest request must be created by the repository owner")
     number = issue.get("number")
     if not isinstance(number, int) or number <= 0:
         raise RunnerPreflightError("GitHub Issue number is invalid")
     return number
+
+
+def universe_source_issue_number(event: dict[str, Any], run_issue_number: int) -> int:
+    """Resolve the immutable UniverseDataset source Issue for a resume request."""
+    issue = event.get("issue")
+    if not isinstance(issue, dict):
+        raise RunnerPreflightError("GitHub Issue event payload is missing")
+    title = str(issue.get("title", ""))
+    match = RESUME_TITLE_RE.fullmatch(title)
+    if match is None:
+        return run_issue_number
+    source_issue_number = int(match.group(1))
+    if source_issue_number <= 0 or source_issue_number >= run_issue_number:
+        raise RunnerPreflightError("resume source Issue must be a positive earlier Issue number")
+    return source_issue_number
 
 
 def _database_url(config: Any) -> str:
@@ -362,6 +384,78 @@ def _readback(db: Database, backtest_run_id: str) -> dict[str, Any] | None:
     }
 
 
+def _stage(name: str) -> None:
+    """Emit a durable stage marker before long-running database work."""
+    print(f"PRO_BACKTEST_STAGE={name}", flush=True)
+
+
+def _reuse_universe_dataset(
+    db_url: str,
+    dataset_id: str,
+) -> dict[str, Any] | None:
+    """Load and verify an immutable UniverseDataset left by an interrupted run.
+
+    A resume may reuse an earlier publication only when its definition, range,
+    source product fingerprint, and membership hash are all independently
+    verifiable. A conflicting or corrupt publication is never overwritten.
+    """
+    reader = UniverseDatasetReader(db_url)
+    try:
+        header = reader.header(dataset_id)
+    except UniverseDatasetNotFoundError:
+        return None
+
+    try:
+        dataset = reader.get(dataset_id)
+    except UniverseDatasetIntegrityError as exc:
+        raise RunnerPreflightError(
+            f"existing UniverseDataset failed integrity verification: {exc}"
+        ) from None
+
+    definition = resolve("a-share-common-stocks")
+    if (
+        header.definition_id != definition.definition_id
+        or header.definition_version != definition.version
+        or header.definition_sha256 != definition.definition_sha256()
+        or header.start_date != UNIVERSE_START
+        or header.end_date != SIGNAL_END
+        or header.temporal_semantics != "valid_time"
+    ):
+        raise RunnerPreflightError(
+            "existing UniverseDataset does not match the fixed Pro Backtest definition and date window"
+        )
+
+    listing_fingerprints = [
+        item for item in header.source_fingerprints
+        if item.get("source_product") == "market.listing"
+        and item.get("requested_start") == UNIVERSE_START.isoformat()
+        and item.get("requested_end") == SIGNAL_END.isoformat()
+    ]
+    if len(listing_fingerprints) != 1:
+        raise RunnerPreflightError(
+            "existing UniverseDataset does not contain one matching market.listing source fingerprint"
+        )
+
+    return {
+        "universe_dataset_id": header.universe_dataset_id,
+        "definition_id": header.definition_id,
+        "definition_version": header.definition_version,
+        "definition_sha256": header.definition_sha256,
+        "start_date": header.start_date.isoformat(),
+        "end_date": header.end_date.isoformat(),
+        "temporal_semantics": header.temporal_semantics,
+        "membership_content_hash": header.membership_content_hash,
+        "member_interval_count": dataset.member_interval_count,
+        "distinct_listing_count": dataset.distinct_listing_count,
+        "considered_listing_count": None,
+        "builder_semantics_version": header.builder_semantics_version,
+        "exclusion_summary": dict(header.exclusion_summary),
+        "source_fingerprints": list(header.source_fingerprints),
+        "strategy_repo_commit_hash": header.strategy_repo_commit_hash,
+        "reused_existing_publication": True,
+    }
+
+
 def _scrub_error(exc: Exception, password: str) -> str:
     message = str(exc)
     if password:
@@ -377,6 +471,7 @@ def _scrub_error(exc: Exception, password: str) -> str:
 
 def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
     issue_number = validate_owner_issue(event, actor)
+    universe_source_issue = universe_source_issue_number(event, issue_number)
     config = load_settings().postgres
     _validate_dev_tunnel(config)
     db_url = _database_url(config)
@@ -385,7 +480,10 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
     evaluation_run_id = f"seval-pro-backtest-{issue_number}"
     backtest_run_id = f"bt-pro-backtest-{issue_number}"
     universe_dataset_id = str(
-        uuid.uuid5(uuid.NAMESPACE_URL, f"nooshare-core:pro-backtest:{issue_number}:universe")
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"nooshare-core:pro-backtest:{universe_source_issue}:universe",
+        )
     )
 
     params = ZScoreTopNParams(
@@ -402,6 +500,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
     result: dict[str, Any] = {
         "status": "running",
         "issue_number": issue_number,
+        "universe_source_issue_number": universe_source_issue,
         "database": DEV_DATABASE,
         "database_role": EXPECTED_USER,
         "execution_mode": "historical-simulation-only",
@@ -415,10 +514,13 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
         "strategy_run_id": strategy_run_id,
         "evaluation_run_id": evaluation_run_id,
         "backtest_run_id": backtest_run_id,
+        "universe_dataset_id": universe_dataset_id,
     }
 
+    _stage("input_inventory")
     with Database(config) as db:
         result["input_inventory"] = _read_data_inventory(db)
+        _stage("existing_backtest_readback")
         existing = _readback(db, backtest_run_id)
         if existing is not None:
             result["backtest_readback"] = existing
@@ -427,6 +529,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
 
     spec = resolve("zscore-topn")
     with tempfile.TemporaryDirectory(prefix="nooshare-pro-backtest-") as temp_dir:
+        _stage("plugin_artifact_build")
         artifact = build_plugin_artifact(
             "zscore-topn",
             spec.plugin_version,
@@ -445,17 +548,25 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
             "tree_clean": artifact.tree_clean,
         }
 
-        universe = generate_universe_dataset(
-            GenerateUniverseDatasetRequest(
-                definition_id="a-share-common-stocks",
-                start_date=UNIVERSE_START,
-                end_date=SIGNAL_END,
-                db_url=db_url,
-                dataset_id=universe_dataset_id,
-                strategy_repo_commit_hash=artifact.strategy_repo_commit_hash,
+        _stage("universe_dataset_lookup")
+        reused_universe = _reuse_universe_dataset(db_url, universe_dataset_id)
+        if reused_universe is None:
+            _stage("universe_dataset_generation")
+            universe = generate_universe_dataset(
+                GenerateUniverseDatasetRequest(
+                    definition_id="a-share-common-stocks",
+                    start_date=UNIVERSE_START,
+                    end_date=SIGNAL_END,
+                    db_url=db_url,
+                    dataset_id=universe_dataset_id,
+                    strategy_repo_commit_hash=artifact.strategy_repo_commit_hash,
+                )
             )
-        )
-        result["universe_dataset"] = universe.to_dict()
+            result["universe_dataset"] = universe.to_dict()
+            result["universe_dataset_reused"] = False
+        else:
+            result["universe_dataset"] = reused_universe
+            result["universe_dataset_reused"] = True
 
         request = SignalRunRequest(
             thesis_id="zscore-topn",
@@ -473,14 +584,17 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
             plugin_artifact_sha256=artifact.sha256,
             contract_version=artifact.contract_version,
         )
+        _stage("signal_run_plan")
         plan = plan_signal_run(request)
         result["strategy_plan"] = plan.to_dict()
+        _stage("signal_run_generation")
         signal_run = generate_signal_run(request)
         result["strategy_run"] = signal_run.to_dict()
 
     if signal_run.entry_count <= 0 or signal_run.signal_count <= 0:
         raise RunnerPreflightError("ZScore Top-N produced no ENTRY signals; backtest was not started")
 
+    _stage("signal_evaluation")
     try:
         evaluation = evaluate_signal_run(
             db_url,
@@ -501,6 +615,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
             "error": _scrub_error(exc, config.password),
         }
 
+    _stage("portfolio_backtest")
     allocation = None if signal_run.selection_row_count > 0 else FALLBACK_ALLOCATION
     outcome = run_portfolio_backtest(
         db_url,
@@ -535,6 +650,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
         "allocation": "equal-weight selection snapshots" if allocation is None else allocation,
     }
 
+    _stage("backtest_readback")
     with Database(config) as db:
         readback = _readback(db, backtest_run_id)
     if readback is None:
@@ -545,6 +661,7 @@ def run_backtest(event: dict[str, Any], actor: str) -> dict[str, Any]:
             "Backtest result failed canonical validation: " + ", ".join(outcome.failed_checks)
         )
     result["status"] = "succeeded"
+    _stage("completed")
     return result
 
 
