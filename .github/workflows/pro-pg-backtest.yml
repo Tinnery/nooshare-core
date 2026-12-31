@@ -63,6 +63,7 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           RUNNER_TEMP: ${{ runner.temp }}
           NOOSHARE_ENV: dev
+          NOOSHARE_PG_READ_DIAGNOSTICS: "1"
           PGHOST: 127.0.0.1
           PGPORT: "15432"
           PGUSER: nooshare
