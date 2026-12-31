@@ -118,9 +118,8 @@ jobs:
       - name: Install Go toolchain for the pinned Indicators producer
         uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ runner.temp }}/nooshare-indicators/compute/indicators/go.mod
-          cache: true
-          cache-dependency-path: ${{ runner.temp }}/nooshare-indicators/compute/indicators/go.sum
+          go-version: '1.27.4'
+          cache: false
 
       # 执行器身份测试要求非超级用户角色 nooshare 拥有 nooshare_dev；
       # 可销毁数据库测试要求该角色具备 CREATEDB。
