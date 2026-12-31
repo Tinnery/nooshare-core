@@ -830,7 +830,6 @@ def generate_signal_run(request: SignalRunRequest) -> SignalRunResult:
     _emit_signal_run_phase(
         "market_session_open_complete",
         elapsed_ms=round((time.perf_counter() - phase_started) * 1000, 3),
-        calendar_day_count=len(session.clock.calendar.trading_days),
         driven_start=driven_start.isoformat(),
         driven_end=plan.end_date.isoformat(),
     )
