@@ -84,6 +84,44 @@ jobs:
       - name: Sync Core dependencies
         run: uv sync --extra dev
 
+      # The producer golden path needs the real Indicators migration and Go producer.
+      # This repository is private; use a read-only cross-repo token scoped to
+      # Tinnery/nooshare-indicators. The checkout stays outside Core so the
+      # plugin artifact source-cleanliness check remains meaningful.
+      - name: Checkout pinned Indicators migration and producer
+        env:
+          NOOSHARE_CROSS_REPO_READ_TOKEN: ${{ secrets.NOOSHARE_CROSS_REPO_READ_TOKEN }}
+          INDICATORS_COMMIT: 8b57c15f262f37ddca66e7158f167198b2b4f6b3
+        run: |
+          if [ -z "${NOOSHARE_CROSS_REPO_READ_TOKEN:-}" ]; then
+            echo "::error::Configure NOOSHARE_CROSS_REPO_READ_TOKEN as a Core Actions secret with read-only Contents access to Tinnery/nooshare-indicators."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/git-askpass.sh" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *Password*) printf '%s' "$NOOSHARE_CROSS_REPO_READ_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$RUNNER_TEMP/git-askpass.sh"
+          export GIT_ASKPASS="$RUNNER_TEMP/git-askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+          git clone --quiet https://github.com/Tinnery/nooshare-indicators.git "$RUNNER_TEMP/nooshare-indicators"
+          git -C "$RUNNER_TEMP/nooshare-indicators" checkout --quiet "$INDICATORS_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/nooshare-indicators" rev-parse HEAD)" = "$INDICATORS_COMMIT"
+          rm -f "$RUNNER_TEMP/git-askpass.sh"
+          unset NOOSHARE_CROSS_REPO_READ_TOKEN
+          uv sync --project "$RUNNER_TEMP/nooshare-indicators" --extra dev
+
+      - name: Install Go toolchain for the pinned Indicators producer
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ runner.temp }}/nooshare-indicators/compute/indicators/go.mod
+          cache: true
+          cache-dependency-path: ${{ runner.temp }}/nooshare-indicators/compute/indicators/go.sum
+
       # 执行器身份测试要求非超级用户角色 nooshare 拥有 nooshare_dev；
       # 可销毁数据库测试要求该角色具备 CREATEDB。
       - name: Provision nooshare role and dev database
@@ -108,4 +146,6 @@ jobs:
           WAREHOUSE_TEST_PG_PASSWORD: nooshare
           # Never let cross-repo integration tests silently skip in CI.
           BACKTEST_REQUIRE_DB: '1'
+          NOOSHARE_INDICATORS_REPO: ${{ runner.temp }}/nooshare-indicators
+          INDICATORS_REPO: ${{ runner.temp }}/nooshare-indicators
         run: uv run pytest -q -rs
