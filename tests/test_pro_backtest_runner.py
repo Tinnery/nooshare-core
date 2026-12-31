@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from nooshare_core.strategy.universes.catalog import resolve as resolve_universe_definition
 from scripts.ci.pro_backtest import (
     ISSUE_TITLE,
     RunnerPreflightError,
@@ -44,6 +45,13 @@ def test_optional_inventory_keeps_successful_diagnostics():
 
 def test_exact_owner_issue_is_accepted():
     assert validate_owner_issue(_event(), "Tinnery") == 123
+
+
+def test_universe_resume_definition_uses_universe_catalog():
+    definition = resolve_universe_definition("a-share-common-stocks")
+
+    assert definition.definition_id == "a-share-common-stocks"
+    assert definition.version == "1"
 
 
 def test_resume_issue_reuses_source_universe_issue_number():
