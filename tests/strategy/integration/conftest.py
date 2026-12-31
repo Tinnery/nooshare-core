@@ -1,13 +1,13 @@
-"""Disposable PostgreSQL bootstrap for Strategy -> Backtest integration tests.
+"""Disposable-database bootstrap for the non-skipping cross-repo jobs.
 
-Warehouse-owned market / strategy_lab / backtest tables are built by the real
-Core Alembic chain. The Indicators consumer test uses a deliberately minimal,
-test-only listing_zscore contract fixture: Indicators remains the owner of its
-production DDL and migrations, which are validated in the Indicators repository.
+Both integration modules need the same thing: a throwaway PostgreSQL database
+built from the real migration chains of the repos whose tables they touch, then
+loaded with deterministic fixtures. Keeping the bootstrap here means a new chain
+test cannot quietly invent its own schema story.
 
-Skip policy: with ``BACKTEST_REQUIRE_DB=1`` an unavailable database or migration
-chain FAILS. Without it, local runs may skip when PostgreSQL is unavailable.
-A skip is never reported as a pass.
+Skip policy: with ``BACKTEST_REQUIRE_DB=1`` (set in CI) an unavailable database
+or a missing sibling checkout FAILS. Without it the test skips locally, and a
+skip is reported as a skip — never as a pass.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ PG_PORT = os.environ.get("WAREHOUSE_TEST_PG_PORT", "5432")
 PG_PASSWORD = os.environ.get("WAREHOUSE_TEST_PG_PASSWORD", "")
 
 # tests/strategy/integration/conftest.py -> repository root
+REPOS_ROOT = Path(__file__).resolve().parents[3]
 MONOREPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -44,6 +45,18 @@ def pg_available() -> bool:
             return True
     except Exception:  # noqa: BLE001 - connectivity probe: any failure means "no"
         return False
+
+
+def sibling_repo(name: str) -> Path | None:
+    """Locate a sibling checkout (pro: ``repos/``; CI: the workflow's paths)."""
+    override = os.environ.get(f"{name.upper().replace('-', '_')}_REPO")
+    candidates = [Path(override)] if override else []
+    candidates.append(REPOS_ROOT / name)
+    candidates.append(Path.cwd() / ".." / name)
+    for candidate in candidates:
+        if (candidate / "alembic.ini").is_file():
+            return candidate.resolve()
+    return None
 
 
 def apply_alembic(repo: Path, dbname: str, env_extra: dict[str, str]) -> None:
@@ -70,56 +83,23 @@ def apply_alembic(repo: Path, dbname: str, env_extra: dict[str, str]) -> None:
         )
 
 
-def install_indicator_consumer_contract(dbname: str) -> None:
-    """Install only the Indicators row shape consumed by Core integration tests.
-
-    This is test fixture DDL, not a production schema or migration copy. It is
-    intentionally limited to the public Strategy FeatureReader contract:
-    listing_id / trade_date / period / close_zscore / volume_zscore.
-    """
-    with psycopg.connect(admin_url(dbname)) as conn:
-        conn.execute("CREATE SCHEMA IF NOT EXISTS indicators")
-        conn.execute(
-            """
-            CREATE TABLE indicators.listing_zscore (
-                listing_id UUID NOT NULL
-                    REFERENCES market.listing (listing_id),
-                trade_date DATE NOT NULL,
-                period INTEGER NOT NULL CHECK (period > 0),
-                close_zscore NUMERIC(12, 6),
-                volume_zscore NUMERIC(12, 6),
-                CONSTRAINT pk_ci_listing_zscore
-                    PRIMARY KEY (listing_id, trade_date, period),
-                CONSTRAINT ck_ci_listing_zscore_close_finite
-                    CHECK (close_zscore IS NULL OR close_zscore = close_zscore),
-                CONSTRAINT ck_ci_listing_zscore_volume_finite
-                    CHECK (volume_zscore IS NULL OR volume_zscore = volume_zscore)
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX ix_ci_listing_zscore_date_period
-            ON indicators.listing_zscore (trade_date, period)
-            """
-        )
-        conn.commit()
-
-
 @contextmanager
 def disposable_database(*, indicators: bool) -> Iterator[str]:
-    """Yield a fresh database built from Warehouse migrations and test fixtures."""
+    """Yield the URL of a fresh database built from the real migration chains."""
     # The unified monorepo is the only Warehouse authority: its own root
     # alembic.ini points at warehouse_history.
     warehouse = (
         MONOREPO_ROOT if (MONOREPO_ROOT / "alembic.ini").is_file() else None
     )
+    indicators_repo = sibling_repo("nooshare-indicators") if indicators else None
 
     missing = []
     if not pg_available():
         missing.append("PostgreSQL")
     if warehouse is None:
-        missing.append("local Warehouse migrations")
+        missing.append("local warehouse migrations")
+    if indicators and indicators_repo is None:
+        missing.append("nooshare-indicators checkout")
     if missing:
         reason = "unavailable: " + ", ".join(missing)
         if REQUIRE_DB:
@@ -147,9 +127,22 @@ def disposable_database(*, indicators: bool) -> Iterator[str]:
                 "PGPASSWORD": PG_PASSWORD,
             },
         )
-        if indicators:
-            # Test-only consumer contract: production DDL remains Indicators-owned.
-            install_indicator_consumer_contract(dbname)
+        if indicators_repo is not None:
+            # indicators reads its connection from PG_* (its own config module).
+            # Its chain creates the `indicators` schema itself since
+            # nooshare-indicators 3937d3b; before that this bootstrap had to
+            # create the namespace, which is another repo's DDL business.
+            apply_alembic(
+                indicators_repo,
+                dbname,
+                {
+                    "PG_HOST": PG_HOST,
+                    "PG_PORT": PG_PORT,
+                    "PG_USER": PG_USER,
+                    "PG_PASSWORD": PG_PASSWORD,
+                    "PG_DATABASE": dbname,
+                },
+            )
         yield admin_url(dbname)
     finally:
         admin.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
